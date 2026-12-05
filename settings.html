@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Configurações — Navegador</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; padding: 40px 24px; }
+  body.light { background: #f2f3f7; color: #1c1e26; }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 26px; margin-bottom: 6px; }
+  p.sub { color: #9aa3b2; margin-bottom: 28px; }
+  .card { background: #1a1d27; border: 1px solid #2c3040; border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
+  body.light .card { background: #fff; border-color: #d8dbe6; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+  .row + .row { border-top: 1px solid #2c3040; }
+  body.light .row + .row { border-top-color: #e8eaf1; }
+  .row h2 { font-size: 15px; }
+  .row p { font-size: 13px; color: #9aa3b2; margin-top: 3px; max-width: 380px; }
+  select { background: #232736; color: #eef0f6; border: 1px solid #2c3040; border-radius: 8px; padding: 8px 10px; font-size: 14px; font-family: inherit; }
+  body.light select { background: #fff; color: #1c1e26; border-color: #d8dbe6; }
+  .switch { position: relative; width: 48px; height: 26px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: #3a3f55; border-radius: 20px; cursor: pointer; transition: .2s; }
+  .slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + .slider { background: #7c5cff; }
+  .switch input:checked + .slider:before { transform: translateX(22px); }
+  .btn { background: linear-gradient(135deg, #7c5cff, #22d3ee); color: #fff; border: none; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  .btn.danger { background: #3a2027; color: #ff8a8a; border: 1px solid #7f2d2d; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  #status { font-size: 13px; color: #34d399; min-height: 18px; margin-top: 4px; }
+  .ver { color: #9aa3b2; font-size: 13px; line-height: 1.7; }
+  .ver b { color: #eef0f6; }
+  body.light .ver b { color: #1c1e26; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>⚙️ Configurações</h1>
+    <p class="sub">Deixe o Navegador do seu jeito. As mudanças são aplicadas na hora.</p>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🔍 Mecanismo de pesquisa</h2><p>Usado quando você digita algo que não é um endereço na barra.</p></div>
+        <select id="engine">
+          <option value="duckduckgo">DuckDuckGo (privado)</option>
+          <option value="google">Google</option>
+          <option value="bing">Bing</option>
+          <option value="brave">Brave Search</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><h2>🎨 Tema</h2><p>Claro ou escuro para a interface do navegador.</p></div>
+        <select id="theme">
+          <option value="dark">Escuro</option>
+          <option value="light">Claro</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🛡️ Bloqueador de anúncios</h2><p>Bloqueia anúncios e rastreadores (listas EasyList e EasyPrivacy). Toque no escudo 🛡️ na barra de endereço para desativar em um site específico.</p></div>
+        <label class="switch"><input type="checkbox" id="adblock"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🔒 Somente HTTPS</h2><p>Quando um site tenta abrir em HTTP, o navegador sobe automaticamente para HTTPS.</p></div>
+        <label class="switch"><input type="checkbox" id="httpsOnly"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🍪 Bloquear cookies de terceiros</h2><p>Impede que sites de anúncios e rastreadores leiam cookies de outros sites.</p></div>
+        <label class="switch"><input type="checkbox" id="blockCookies"><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🧹 Limpar dados de navegação</h2><p>Apaga cookies, cache e histórico desta janela.</p></div>
+        <button class="btn danger" id="clear-data">Limpar dados</button>
+      </div>
+      <div id="status"></div>
+    </div>
+
+    <div class="card">
+      <div class="ver" id="version">Carregando informações...</div>
+    </div>
+  </div>
+
+  <script>
+    const api = window.navegadorAPI;
+    const $ = (id) => document.getElementById(id);
+
+    async function load() {
+      const res = await api.getSettings();
+      if (!res || !res.ok) return;
+      const s = res.settings;
+      $('engine').value = s.searchEngine;
+      $('theme').value = s.theme;
+      $('adblock').checked = !!s.adblock;
+      $('httpsOnly').checked = !!s.httpsOnly;
+      $('blockCookies').checked = !!s.blockThirdPartyCookies;
+      document.body.classList.toggle('light', s.theme === 'light');
+      $('version').innerHTML =
+        '<b>Navegador ' + (res.version || '1.0.0') + '</b><br>' +
+        'Motor: Chromium atualizado (via Electron)<br>' +
+        'Bloqueador: ' + (res.blocker.loaded ? 'ativo — ' + res.blocker.lists.join(', ') : 'indisponível (' + (res.blocker.error || 'sem conexão') + ')') + '<br>' +
+        'Feito por silvazkkj 💜';
+    }
+
+    async function save(patch, msg) {
+      await api.setSettings(patch);
+      const st = $('status');
+      st.textContent = msg || 'Salvo ✓';
+      setTimeout(() => { st.textContent = ''; }, 2500);
+      load();
+    }
+
+    $('engine').addEventListener('change', (e) => save({ searchEngine: e.target.value }, 'Mecanismo de pesquisa alterado ✓'));
+    $('theme').addEventListener('change', (e) => save({ theme: e.target.value }, 'Tema alterado ✓'));
+    $('adblock').addEventListener('change', (e) => save({ adblock: e.target.checked }, e.target.checked ? 'Bloqueador ativado ✓' : 'Bloqueador desativado ✓'));
+    $('httpsOnly').addEventListener('change', (e) => save({ httpsOnly: e.target.checked }, 'Modo somente-HTTPS ' + (e.target.checked ? 'ativado ✓' : 'desativado ✓')));
+    $('blockCookies').addEventListener('change', (e) => save({ blockThirdPartyCookies: e.target.checked }, 'Bloqueio de cookies de terceiros ' + (e.target.checked ? 'ativado ✓' : 'desativado ✓')));
+
+    $('clear-data').addEventListener('click', async () => {
+      const btn = $('clear-data');
+      btn.disabled = true;
+      const res = await api.clearBrowsingData();
+      $('status').textContent = res && res.ok ? 'Dados apagados ✓' : 'Não foi possível limpar: ' + (res && res.error);
+      btn.disabled = false;
+    });
+
+    load();
+  </script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Navegador</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="toolbar">
+    <!-- Linha das abas -->
+    <div id="tabstrip">
+      <div id="tabs" role="tablist"></div>
+      <button id="new-tab-btn" title="Nova guia (Ctrl+T)" aria-label="Nova guia">＋</button>
+      <div id="private-badge" class="hidden" title="Janela privada — nada é salvo">🕶️ Privada</div>
+    </div>
+
+    <!-- Linha de navegação -->
+    <div id="navbar">
+      <div class="nav-group">
+        <button id="btn-back" class="nav-btn" title="Voltar (Alt+←)">‹</button>
+        <button id="btn-forward" class="nav-btn" title="Avançar (Alt+→)">›</button>
+        <button id="btn-reload" class="nav-btn" title="Recarregar (Ctrl+R)">⟳</button>
+        <button id="btn-home" class="nav-btn" title="Página inicial">⌂</button>
+      </div>
+
+      <div id="address-wrap">
+        <span id="security-icon" title="Conexão segura">🔒</span>
+        <input id="address" type="text" placeholder="Pesquise ou digite um endereço" spellcheck="false" autocomplete="off">
+        <span id="loading-spinner" class="hidden" title="Carregando...">◌</span>
+        <button id="btn-shield" class="icon-btn" title="Bloqueador de anúncios">🛡️ <span id="blocked-count" class="badge hidden">0</span></button>
+      </div>
+
+      <div class="nav-group">
+        <button id="btn-bookmark" class="nav-btn" title="Adicionar aos favoritos (Ctrl+D)">☆</button>
+        <button id="btn-downloads" class="nav-btn" title="Downloads">⤓</button>
+        <button id="btn-menu" class="nav-btn" title="Menu">☰</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

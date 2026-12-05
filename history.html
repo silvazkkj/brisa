@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Histórico — Navegador</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; padding: 36px 24px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  p.sub { color: #9aa3b2; margin-bottom: 20px; }
+  .actions { display: flex; gap: 10px; margin-bottom: 18px; }
+  .btn { background: #232736; color: #eef0f6; border: 1px solid #2c3040; border-radius: 9px; padding: 8px 14px; font-size: 13.5px; cursor: pointer; font-family: inherit; }
+  .btn:hover { background: #2a2f42; }
+  .btn.danger { background: #3a2027; color: #ff8a8a; border-color: #7f2d2d; }
+  #list { display: flex; flex-direction: column; gap: 4px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: #1a1d27; border: 1px solid #2c3040; cursor: pointer; }
+  .item:hover { background: #232736; }
+  .item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .u { color: #9aa3b2; font-size: 12.5px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .d { color: #9aa3b2; font-size: 12px; white-space: nowrap; }
+  .empty { color: #9aa3b2; padding: 20px 0; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🕘 Histórico</h1>
+    <p class="sub">Os sites que você visitou. Clique em um item para abrir.</p>
+    <div class="actions">
+      <button class="btn" id="refresh">⟳ Atualizar</button>
+      <button class="btn danger" id="clear">Limpar histórico</button>
+    </div>
+    <div id="list"></div>
+  </div>
+  <script>
+    const api = window.navegadorAPI;
+    async function load() {
+      const res = await api.getHistory();
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      if (!res || !res.ok || !res.items.length) {
+        list.innerHTML = '<div class="empty">Nenhum site visitado ainda.</div>';
+        return;
+      }
+      for (const h of res.items) {
+        const div = document.createElement('div');
+        div.className = 'item';
+        const t = document.createElement('span'); t.className = 't'; t.textContent = h.title || h.url;
+        const u = document.createElement('span'); u.className = 'u'; u.textContent = h.url;
+        const d = document.createElement('span'); d.className = 'd';
+        try { d.textContent = new Date(h.visitedAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch { d.textContent = ''; }
+        div.append(t, u, d);
+        div.addEventListener('click', () => api.navigateActive(h.url));
+        list.appendChild(div);
+      }
+    }
+    document.getElementById('refresh').addEventListener('click', load);
+    document.getElementById('clear').addEventListener('click', async () => {
+      if (confirm('Apagar todo o histórico?')) { await api.clearHistory(); load(); }
+    });
+    load();
+  </script>
+</body>
+</html>

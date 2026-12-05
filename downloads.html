@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Downloads — Navegador</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; padding: 36px 24px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  p.sub { color: #9aa3b2; margin-bottom: 20px; }
+  .actions { display: flex; gap: 10px; margin-bottom: 18px; }
+  .btn { background: #232736; color: #eef0f6; border: 1px solid #2c3040; border-radius: 9px; padding: 8px 14px; font-size: 13.5px; cursor: pointer; font-family: inherit; }
+  .btn:hover { background: #2a2f42; }
+  #list { display: flex; flex-direction: column; gap: 8px; }
+  .item { padding: 12px 14px; border-radius: 12px; background: #1a1d27; border: 1px solid #2c3040; }
+  .item .top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  .item .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .state { font-size: 12.5px; color: #9aa3b2; white-space: nowrap; }
+  .item .state.done { color: #34d399; }
+  .bar { height: 6px; background: #2c3040; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #7c5cff, #22d3ee); }
+  .item .open { margin-top: 10px; background: none; border: none; color: #22d3ee; font-size: 13px; cursor: pointer; padding: 0; font-family: inherit; }
+  .empty { color: #9aa3b2; padding: 20px 0; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>⤓ Downloads</h1>
+    <p class="sub">Os arquivos baixados nesta sessão.</p>
+    <div class="actions">
+      <button class="btn" id="refresh">⟳ Atualizar</button>
+      <button class="btn" id="clear">Limpar lista</button>
+    </div>
+    <div id="list"></div>
+  </div>
+  <script>
+    const api = window.navegadorAPI;
+    function fmt(bytes) {
+      if (!bytes) return '';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / 1048576).toFixed(1) + ' MB';
+    }
+    function stateLabel(d) {
+      if (d.state === 'completed') return 'Concluído ✓';
+      if (d.state === 'cancelled') return 'Cancelado';
+      if (d.state === 'interrupted') return 'Interrompido';
+      return 'Baixando... ' + fmt(d.receivedBytes) + (d.totalBytes ? ' de ' + fmt(d.totalBytes) : '');
+    }
+    function render(items) {
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      if (!items.length) {
+        list.innerHTML = '<div class="empty">Nenhum download ainda.</div>';
+        return;
+      }
+      for (const d of items) {
+        const div = document.createElement('div');
+        div.className = 'item';
+        const top = document.createElement('div'); top.className = 'top';
+        const name = document.createElement('span'); name.className = 'name'; name.textContent = d.fileName;
+        const state = document.createElement('span'); state.className = 'state' + (d.state === 'completed' ? ' done' : '');
+        state.textContent = stateLabel(d);
+        top.append(name, state);
+        div.appendChild(top);
+        if (d.state === 'progressing') {
+          const bar = document.createElement('div'); bar.className = 'bar';
+          const fill = document.createElement('i');
+          fill.style.width = d.totalBytes ? Math.min(100, Math.round((d.receivedBytes / d.totalBytes) * 100)) + '%' : '8%';
+          bar.appendChild(fill);
+          div.appendChild(bar);
+        }
+        if (d.state === 'completed') {
+          const open = document.createElement('button');
+          open.className = 'open';
+          open.textContent = '📂 Mostrar na pasta';
+          open.addEventListener('click', () => api.openDownload(d.savePath));
+          div.appendChild(open);
+        }
+        list.appendChild(div);
+      }
+    }
+    async function load() {
+      const res = await api.getDownloads();
+      if (res && res.ok) render(res.items);
+    }
+    document.getElementById('refresh').addEventListener('click', load);
+    document.getElementById('clear').addEventListener('click', async () => { await api.clearDownloads(); load(); });
+    api.onDownloadUpdated(() => load());
+    load();
+  </script>
+</body>
+</html>

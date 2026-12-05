@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Favoritos — Navegador</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; padding: 36px 24px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  p.sub { color: #9aa3b2; margin-bottom: 20px; }
+  #list { display: flex; flex-direction: column; gap: 4px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 10px; background: #1a1d27; border: 1px solid #2c3040; cursor: pointer; }
+  .item:hover { background: #232736; }
+  .item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .u { color: #9aa3b2; font-size: 12.5px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .rm { background: none; border: none; color: #9aa3b2; font-size: 16px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+  .item .rm:hover { color: #ff5c5c; background: #3a2027; }
+  .empty { color: #9aa3b2; padding: 20px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>⭐ Favoritos</h1>
+    <p class="sub">Seus sites salvos. Clique para abrir, ou no ✕ para remover.</p>
+    <div id="list"></div>
+  </div>
+  <script>
+    const api = window.navegadorAPI;
+    async function load() {
+      const res = await api.getBookmarks();
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      if (!res || !res.ok || !res.items.length) {
+        list.innerHTML = '<div class="empty">Nenhum favorito ainda.<br>Para salvar um site, clique na estrela ☆ na barra de endereço.</div>';
+        return;
+      }
+      for (const b of res.items) {
+        const div = document.createElement('div');
+        div.className = 'item';
+        const t = document.createElement('span'); t.className = 't'; t.textContent = b.title || b.url;
+        const u = document.createElement('span'); u.className = 'u'; u.textContent = b.url;
+        const rm = document.createElement('button'); rm.className = 'rm'; rm.textContent = '✕'; rm.title = 'Remover dos favoritos';
+        rm.addEventListener('click', async (e) => { e.stopPropagation(); await api.removeBookmark(b.url); load(); });
+        div.append(t, u, rm);
+        div.addEventListener('click', () => api.navigateActive(b.url));
+        list.appendChild(div);
+      }
+    }
+    api.onBookmarksUpdated(load);
+    load();
+  </script>
+</body>
+</html>
