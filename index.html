@@ -3,82 +3,186 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Brisa</title>
-<link rel="stylesheet" href="styles.css">
+<title>Brisa — navega mais rápido que o vento</title>
+<meta name="description" content="Brisa é o navegador brasileiro leve, rápido e seguro para Windows. Bloqueador de anúncios, temas, extensões da Chrome Web Store e atualização automática. Baixe grátis.">
+<link rel="icon" type="image/webp" href="img/logo.webp">
+<style>
+  :root{
+    --bg:#f2f3f7; --bg-2:#ffffff; --text:#1c1e26; --text-dim:#5d6474;
+    --accent:#7c5cff; --accent-2:#0891b2; --border:#d8dbe6; --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+  a{color:var(--accent-2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+  /* topo */
+  header{position:sticky;top:0;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);z-index:10}
+  nav{display:flex;align-items:center;gap:28px;max-width:1080px;margin:0 auto;padding:12px 20px}
+  .brand{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:800;color:var(--text)}
+  .brand:hover{text-decoration:none}
+  .brand img{width:36px;height:36px;border-radius:9px}
+  nav .links{display:flex;gap:22px;margin-left:auto;font-weight:600;font-size:15px}
+  nav .links a{color:var(--text-dim)}
+  nav .links a:hover{color:var(--text);text-decoration:none}
+  .btn{display:inline-block;background:linear-gradient(90deg,var(--accent),var(--accent-2));color:#fff;font-weight:700;padding:12px 26px;border-radius:999px;border:0;cursor:pointer;font-size:16px}
+  .btn:hover{text-decoration:none;filter:brightness(1.08)}
+  .btn.small{padding:9px 18px;font-size:14px}
+  .btn.ghost{background:#fff;color:var(--text);border:1px solid var(--border)}
+  /* hero */
+  .hero{text-align:center;padding:64px 20px 40px;background:linear-gradient(180deg,#e7f6f8 0%,var(--bg) 100%)}
+  .hero img.logo{width:110px;height:110px;border-radius:26px;box-shadow:0 12px 32px rgba(8,145,178,.35)}
+  .hero h1{font-size:52px;margin:18px 0 4px;letter-spacing:-1px}
+  .hero .slogan{font-size:24px;font-weight:700;background:linear-gradient(90deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p.sub{color:var(--text-dim);font-size:18px;max-width:620px;margin:14px auto 26px}
+  .hero .cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+  .hero .note{margin-top:16px;font-size:14px;color:var(--text-dim)}
+  .shot{max-width:920px;margin:44px auto 0;border-radius:var(--radius);overflow:hidden;box-shadow:0 18px 50px rgba(28,30,38,.18);border:1px solid var(--border)}
+  .shot img{display:block;width:100%}
+  .shot figcaption{background:var(--bg-2);padding:10px 16px;font-size:14px;color:var(--text-dim);text-align:left}
+  /* seções */
+  section{padding:56px 0}
+  h2{font-size:30px;text-align:center;margin-bottom:8px;letter-spacing:-.5px}
+  .lead{text-align:center;color:var(--text-dim);max-width:640px;margin:0 auto 36px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+  .card{background:var(--bg-2);border:1px solid var(--border);border-radius:var(--radius);padding:24px}
+  .card .ico{font-size:30px}
+  .card h3{font-size:18px;margin:10px 0 6px}
+  .card p{color:var(--text-dim);font-size:15px}
+  .news{background:var(--bg-2);border:1px solid var(--border);border-radius:var(--radius);padding:28px 32px;max-width:820px;margin:0 auto}
+  .news ul{columns:2;column-gap:40px;list-style:none}
+  .news li{padding:7px 0 7px 28px;position:relative;break-inside:avoid}
+  .news li::before{content:"✓";position:absolute;left:0;color:var(--accent-2);font-weight:800}
+  .badge{display:inline-block;background:#e0f5f8;color:#067a8c;font-weight:700;font-size:13px;padding:4px 12px;border-radius:999px;margin-bottom:12px}
+  /* vídeos */
+  .videos{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+  .videos figure{background:var(--bg-2);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+  .videos video{display:block;width:100%;max-height:480px;background:#000}
+  .videos figcaption{padding:14px 16px;font-size:15px}
+  .videos figcaption small{display:block;color:var(--text-dim);font-size:13px;margin-top:2px}
+  /* download final */
+  .download{text-align:center;background:linear-gradient(135deg,#1c2b4a,#0b5566);color:#fff;border-radius:20px;padding:56px 24px}
+  .download h2{color:#fff}
+  .download p{color:#cfe6ea;max-width:520px;margin:0 auto 26px}
+  .download .btn{background:#fff;color:#0b5566}
+  footer{border-top:1px solid var(--border);padding:28px 0 40px;text-align:center;color:var(--text-dim);font-size:14px}
+  footer a{font-weight:600}
+  @media (max-width:640px){
+    .hero h1{font-size:38px}
+    .hero .slogan{font-size:20px}
+    nav .links{display:none}
+    .news ul{columns:1}
+  }
+</style>
 </head>
 <body>
-  <div id="toolbar">
-    <!-- Linha das abas -->
-    <div id="tabstrip">
-      <div id="tabs" role="tablist"></div>
-      <button id="new-tab-btn" title="Nova guia (Ctrl+T)" aria-label="Nova guia">+</button>
-      <div id="private-badge" class="hidden" title="Janela privada — nada é salvo">🕶️ Privada</div>
-      <!-- Botões da janela (v1.0.3): botões PRÓPRIOS do Brisa, desenhados
-           aqui na faixa — o overlay do Windows (v1.0.2) não respondia aos
-           cliques, porque a área de arrastar da faixa cobria a área dele.
-           Os cliques chamam minimize/maximize/close da janela via IPC. -->
-      <div id="window-controls">
-        <button id="btn-minimize" class="win-btn" title="Minimizar" aria-label="Minimizar">─</button>
-        <button id="btn-maximize" class="win-btn" title="Maximizar" aria-label="Maximizar">▢</button>
-        <button id="btn-close" class="win-btn close" title="Fechar" aria-label="Fechar">✕</button>
-      </div>
+
+<header>
+  <nav>
+    <a class="brand" href="#"><img src="img/logo.webp" alt="Logotipo do Brisa">Brisa</a>
+    <div class="links">
+      <a href="#recursos">Recursos</a>
+      <a href="#novidades">Novidades</a>
+      <a href="#anuncio">Anúncio</a>
     </div>
+    <a class="btn small" href="https://github.com/silvazkkj/brisa/releases">Baixar grátis</a>
+  </nav>
+</header>
 
-    <!-- Linha de navegação -->
-    <div id="navbar">
-      <div class="nav-group">
-        <button id="btn-back" class="nav-btn" title="Voltar (Alt+←)">‹</button>
-        <button id="btn-forward" class="nav-btn" title="Avançar (Alt+→)">›</button>
-        <button id="btn-reload" class="nav-btn" title="Recarregar (Ctrl+R)">⟳</button>
-        <button id="btn-home" class="nav-btn" title="Página inicial">⌂</button>
-      </div>
-
-      <div id="address-wrap">
-        <span id="security-icon" title="Conexão segura">🔒</span>
-        <input id="address" type="text" placeholder="Pesquise ou digite um endereço" spellcheck="false" autocomplete="off">
-        <span id="loading-spinner" class="hidden" title="Carregando...">◌</span>
-        <button id="btn-reader" class="icon-btn hidden" title="Modo de leitura — ler só o texto do artigo">📖</button>
-        <button id="btn-shield" class="icon-btn" title="Bloqueador de anúncios">🛡️ <span id="blocked-count" class="badge hidden">0</span></button>
-      </div>
-
-      <div class="nav-group">
-        <button id="btn-bookmark" class="nav-btn" title="Adicionar aos favoritos (Ctrl+D)">☆</button>
-        <button id="btn-downloads" class="nav-btn" title="Downloads">⤓</button>
-        <button id="btn-profile" class="nav-btn profile-btn" title="Perfil — trocar de perfil">👤</button>
-        <button id="btn-menu" class="nav-btn" title="Menu">☰</button>
-      </div>
+<div class="hero">
+  <div class="wrap">
+    <img class="logo" src="img/logo.webp" alt="Brisa — vento">
+    <h1>Brisa</h1>
+    <p class="slogan">Navega mais rápido que o vento</p>
+    <p class="sub">O navegador brasileiro leve, rápido e seguro, feito para Windows. Com tudo que os grandes têm — e sem o peso deles.</p>
+    <div class="cta">
+      <a class="btn" href="https://github.com/silvazkkj/brisa/releases">⬇ Baixar grátis para Windows</a>
+      <a class="btn ghost" href="#anuncio">▶ Ver o anúncio</a>
     </div>
+    <p class="note">Grátis • Windows 10 e 11 • Atualização automática • Em breve no Android</p>
+    <figure class="shot">
+      <img src="img/boas-vindas.png" alt="Tela de boas-vindas do Brisa">
+      <figcaption>Primeiro acesso ao Brisa: leve, claro como o Chrome e pronto em segundos.</figcaption>
+    </figure>
+  </div>
+</div>
 
-    <!-- Barra de tradução (só aparece quando a página está em outro idioma) -->
-    <div id="translate-bar" class="hidden">
-      <span id="translate-text"></span>
-      <button id="translate-do" class="bar-btn primary">Traduzir</button>
-      <button id="translate-always" class="bar-btn">Sempre traduzir</button>
-      <button id="translate-no" class="bar-btn">Não, obrigado</button>
-      <button id="translate-original" class="bar-btn hidden">Mostrar original</button>
-    </div>
-
-    <!-- Barra de senha (só aparece quando um login foi enviado e pode ser salvo) -->
-    <div id="password-bar" class="hidden">
-      <span id="password-text"></span>
-      <button id="password-save" class="bar-btn primary">Salvar senha</button>
-      <button id="password-never" class="bar-btn">Nunca neste site</button>
-      <button id="password-no" class="bar-btn">Agora não</button>
-    </div>
-
-    <!-- Aviso de atualização disponível -->
-    <div id="update-bar" class="hidden">
-      <span id="update-text"></span>
-      <button id="update-download" class="bar-btn primary">Baixar atualização</button>
-      <button id="update-install" class="bar-btn primary hidden">Reiniciar e instalar</button>
-      <button id="update-later" class="bar-btn">Depois</button>
+<section id="recursos">
+  <div class="wrap">
+    <h2>Por que o Brisa?</h2>
+    <p class="lead">Tudo que você usa no navegador de sempre — mais rápido, mais leve e do seu jeito.</p>
+    <div class="grid">
+      <div class="card"><div class="ico">⚡</div><h3>Mais leve e rápido que o Chrome</h3><p>Performance sempre superior: inicialização rápida, abas que não pesam e um modo de economia de memória e bateria.</p></div>
+      <div class="card"><div class="ico">🛡️</div><h3>Bloqueador de anúncios</h3><p>Embutido, com EasyList e EasyPrivacy. Vem desligado por padrão — um clique no escudo e ele liga.</p></div>
+      <div class="card"><div class="ico">🔒</div><h3>Privacidade de verdade</h3><p>Anti-rastreamento, anti-phishing, DNS seguro, proteção contra download malicioso e janela privada.</p></div>
+      <div class="card"><div class="ico">🎨</div><h3>Temas do seu jeito</h3><p>13 temas prontos, incluindo alguns com imagens de fundo — e você pode criar o seu, também com imagens.</p></div>
+      <div class="card"><div class="ico">🧩</div><h3>Extensões da Chrome Web Store</h3><p>Instala extensões e temas da Chrome Web Store direto dentro do Brisa, sem precisar trocar de navegador.</p></div>
+      <div class="card"><div class="ico">🔄</div><h3>Atualização automática</h3><p>Igual ao Chrome: o Brisa se atualiza sozinho em segundo plano. É só reiniciar e pronto.</p></div>
     </div>
   </div>
+</section>
 
-  <!-- Menu de contexto da aba (grupos de abas, v1.0.5) -->
-  <div id="tab-menu" class="hidden"></div>
+<section id="novidades">
+  <div class="wrap">
+    <h2>Novidades da versão 1.0.5</h2>
+    <p class="lead">A maior atualização do Brisa até agora.</p>
+    <div class="news">
+      <span class="badge">✨ Novo na 1.0.5</span>
+      <ul>
+        <li>Importar tudo do Chrome: favoritos, histórico e senhas</li>
+        <li>Modo leitura, limpo e sem distração</li>
+        <li>Grupos de abas para organizar tudo</li>
+        <li>Gerenciador de senhas embutido</li>
+        <li>Vários perfis no mesmo navegador</li>
+        <li>QR code da página e captura da página inteira</li>
+        <li>Tela inicial nova: pesquisa do Google, atalhos e clima</li>
+        <li>Clima com cidade à sua escolha (padrão: Belo Horizonte)</li>
+        <li>Otimização para Windows: início mais rápido, economia de bateria e instalador menor</li>
+        <li>Visual Windows 11, com efeito Mica</li>
+      </ul>
+    </div>
+    <figure class="shot" style="margin-top:36px">
+      <img src="img/temas.png" alt="Loja de temas do Brisa">
+      <figcaption>Loja de temas do Brisa: 13 temas prontos para aplicar com um clique — ou crie o seu.</figcaption>
+    </figure>
+  </div>
+</section>
 
-  <script src="theme.js"></script>
-  <script src="renderer.js"></script>
+<section id="anuncio">
+  <div class="wrap">
+    <h2>Assista ao anúncio</h2>
+    <p class="lead">Dois jeitos de conhecer o Brisa: direto ao ponto, e no humor estilo Opera GX.</p>
+    <div class="videos">
+      <figure>
+        <video controls preload="none" src="videos/anuncio-brisa.mp4"></video>
+        <figcaption>Brisa — navega mais rápido que o vento<small>21 segundos • O navegador leve, rápido e sem anúncios.</small></figcaption>
+      </figure>
+      <figure>
+        <video controls preload="none" src="videos/anuncio-brisa-gx.mp4"></video>
+        <figcaption>Brisa no estilo Opera GX<small>Humor: o computador reclamando do navegador ruim — e feliz com o Brisa.</small></figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="download">
+      <h2>Baixe o Brisa grátis</h2>
+      <p>Instalador para Windows com atualização automática. Prefere a versão portátil? Ela também está na página de lançamentos.</p>
+      <a class="btn" href="https://github.com/silvazkkj/brisa/releases">⬇ Baixar a versão mais recente</a>
+      <p style="margin:16px 0 0;font-size:14px;color:#9fc6cd">Você sempre baixa a última versão — o link nunca fica desatualizado.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p><strong>Brisa</strong> — navega mais rápido que o vento. Feito no Brasil. 🇧🇷</p>
+    <p><a href="https://github.com/silvazkkj/brisa">GitHub do projeto</a> • Grátis para Windows • Em breve no Android • <a href="privacidade.html">Política de Privacidade</a></p>
+  </div>
+</footer>
+
 </body>
 </html>
