@@ -656,33 +656,17 @@ function setTheme(id) {
   themeStore.themeChosenExplicitly = true; // escolha explícita do usuário — a migração nunca muda depois
   saveThemeStore();
   broadcast('theme-changed', { theme });
-  applyTitleBarOverlay(); // botões minimizar/maximizar/fechar acompanham o tema
   return theme;
 }
 
-// Botões minimizar/maximizar/fechar (v1.0.2): com a janela sem frame
-// (frame: false), o Windows desenha os botões como overlay sobre a faixa de
-// abas, com a cor que o Brisa define — clara no tema claro (igual ao Chrome),
-// escura só no tema escuro. Com a barra de título nativa, o Windows
-// desenharia essa área com a cor do tema do Windows (preta no modo escuro
-// do Windows), fora do controle do Brisa — era o que o usuário via no print.
-function titleBarOverlayColors(theme) {
-  if (theme && theme.light) return { color: '#dee1e6', symbolColor: '#5f6368' };
-  const t = theme && theme.colors ? theme.colors : {};
-  return { color: t.background || '#12141a', symbolColor: t.text || '#eef0f6' };
-}
-function applyTitleBarOverlay() {
-  const colors = titleBarOverlayColors(currentTheme());
-  for (const win of BrowserWindow.getAllWindows()) {
-    try {
-      if (typeof win.setTitleBarOverlay === 'function') {
-        win.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor, height: 40 });
-      }
-    } catch (err) {
-      console.log('[brisa] não foi possível ajustar os botões da janela:', err.message);
-    }
-  }
-}
+// Botões minimizar/maximizar/fechar (v1.0.3): botões PRÓPRIOS do Brisa,
+// desenhados no HTML da faixa de abas (ver #window-controls em index.html).
+// Na v1.0.2 os botões eram o overlay do Windows (titleBarOverlay) sobre a
+// faixa — mas a área de arrastar da faixa (-webkit-app-region: drag) cobria
+// a área do overlay e os cliques não chegavam aos botões, então minimizar
+// e fechar não funcionavam. Com botões próprios (no-drag, com IPC para
+// minimize/maximize/close da janela), o clique sempre chega — e a cor segue
+// o tema pelas variáveis CSS da faixa. O overlay foi removido.
 
 function saveCustomTheme(themeObj) {
   const check = validateTheme(themeObj);
@@ -996,6 +980,10 @@ function createWindowContext(win, ses, isPrivate) {
   // Se já existe um aviso de atualização pendente, mostra nesta janela também.
   setTimeout(() => { if (pendingUpdateInfo && !win.isDestroyed()) showUpdateBanner(ctx, pendingUpdateInfo); }, 500);
   windows.set(wcId, ctx);
+  // Botões da janela (v1.0.3): avisa a barra de ferramentas quando a janela
+  // maximiza/restaura, para o ícone do botão trocar (▢ ↔ ❐).
+  win.on('maximize', () => { try { win.webContents.send('window-maximized', { maximized: true }); } catch { /* ignore */ } });
+  win.on('unmaximize', () => { try { win.webContents.send('window-maximized', { maximized: false }); } catch { /* ignore */ } });
   win.on('closed', () => {
     try {
       for (const tab of ctx.tabs) {
@@ -2141,12 +2129,11 @@ function createMainWindow() {
     minHeight: 520,
     backgroundColor: '#ffffff', // janela clara por padrão, como o Chrome (antes de o tema carregar)
     title: 'Brisa',
-    // Sem a barra de título nativa: os botões minimizar/maximizar/fechar
-    // são o overlay do Windows sobre a faixa de abas, com a cor do tema
-    // (clara no tema claro, como o Chrome). A faixa de abas é a área para
-    // arrastar a janela (ver #tabstrip em styles.css).
+    // Janela sem frame: os botões minimizar/maximizar/fechar são botões
+    // próprios do Brisa no HTML da faixa de abas (ver #window-controls) —
+    // sem titleBarOverlay, que não respondia aos cliques na v1.0.2. A faixa
+    // de abas é a área para arrastar a janela (ver #tabstrip em styles.css).
     frame: false,
-    titleBarOverlay: { ...titleBarOverlayColors(currentTheme()), height: 40 },
     autoHideMenuBar: true, // barra de menu (File/Edit/View) oculta; aparece só com Alt
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -2177,8 +2164,7 @@ function createPrivateWindow() {
     minHeight: 520,
     backgroundColor: '#1a1218',
     title: 'Brisa — Janela privada',
-    frame: false, // sem barra de título nativa (botões pelo overlay, como na janela principal)
-    titleBarOverlay: { ...titleBarOverlayColors(currentTheme()), height: 40 },
+    frame: false, // sem barra de título nativa (botões próprios na faixa, como na janela principal)
     autoHideMenuBar: true, // barra de menu (File/Edit/View) oculta; aparece só com Alt
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -2256,6 +2242,18 @@ function registerIpc() {
     return { ok: true };
   }));
   ipcMain.handle('open-private-window', async () => { createPrivateWindow(); return { ok: true }; });
+  // Botões da janela (v1.0.3): minimizar/maximizar-restaurar/fechar, chamados
+  // pelos botões próprios da faixa de abas. A janela é a de quem chamou.
+  ipcMain.handle('window-minimize', withCtx(async (ctx) => { ctx.win.minimize(); return { ok: true }; }));
+  ipcMain.handle('window-maximize-toggle', withCtx(async (ctx) => {
+    // Maximizar/restaurar é assíncrono no sistema operacional: o ícone do
+    // botão é atualizado pelo evento 'window-maximized', não pelo retorno.
+    if (ctx.win.isMaximized()) ctx.win.unmaximize();
+    else ctx.win.maximize();
+    return { ok: true };
+  }));
+  ipcMain.handle('window-close', withCtx(async (ctx) => { ctx.win.close(); return { ok: true }; }));
+  ipcMain.handle('window-get-state', withCtx(async (ctx) => ({ ok: true, maximized: ctx.win.isMaximized(), minimized: ctx.win.isMinimized() })));
 
   ipcMain.handle('settings-get', async () => ({
     ok: true,
@@ -2807,16 +2805,68 @@ app.whenReady().then(async () => {
           migrationOk = false;
         }
       }
-      // Botões minimizar/maximizar/fechar (v1.0.2): a faixa de abas reserva
-      // 140px à direita para o overlay do Windows, e aplicar o overlay do
-      // tema atual não gera erro.
+      // Botões minimizar/maximizar/fechar (v1.0.3): botões PRÓPRIOS do
+      // Brisa no HTML da faixa (o overlay do Windows da v1.0.2 não
+      // respondia aos cliques). Testa de verdade: os três botões existem
+      // e estão visíveis no tema claro e no escuro; clicar em minimizar
+      // minimiza a janela; clicar em maximizar maximiza e restaura.
+      // (O clique em fechar é testado no Teste 12, numa janela privada.)
       let captionOk = false;
       try {
         const ctxC = [...windows.values()][0];
-        const pad = await ctxC.win.webContents.executeJavaScript("getComputedStyle(document.getElementById('tabstrip')).paddingRight");
-        applyTitleBarOverlay();
-        console.log('SMOKE caption tabstripPaddingRight=' + JSON.stringify(pad));
-        captionOk = pad === '140px';
+        const winC = ctxC.win;
+        const btnInfo = async () => JSON.parse(await winC.webContents.executeJavaScript(`(() => {
+          const out = {};
+          for (const id of ['btn-minimize', 'btn-maximize', 'btn-close']) {
+            const el = document.getElementById(id);
+            if (!el) { out[id] = null; continue; }
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            out[id] = { w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.x), visible: r.width > 0 && r.height > 0, color: cs.color };
+          }
+          out.winW = window.innerWidth;
+          return JSON.stringify(out);
+        })()`));
+        const checkVisible = (info, theme) => {
+          const ids = ['btn-minimize', 'btn-maximize', 'btn-close'];
+          for (const id of ids) {
+            const b = info[id];
+            if (!b || !b.visible || b.w !== 46) return false;
+          }
+          // Os três botões ficam no fim da faixa, sem sobrepor as abas.
+          if (info['btn-close'].x + info['btn-close'].w > info.winW + 1) return false;
+          console.log('SMOKE caption [' + theme + '] info=' + JSON.stringify(info));
+          return true;
+        };
+        setTheme('claro');
+        await new Promise((r) => setTimeout(r, 600));
+        const infoLight = await btnInfo();
+        const lightOk = checkVisible(infoLight, 'claro');
+        // Minimizar pelo botão: a janela minimiza e volta com restore().
+        await winC.webContents.executeJavaScript("document.getElementById('btn-minimize').click()");
+        await new Promise((r) => setTimeout(r, 800));
+        const minimized = winC.isMinimized();
+        console.log('SMOKE caption minimize isMinimized=' + minimized);
+        if (minimized) winC.restore();
+        await new Promise((r) => setTimeout(r, 600));
+        const restoredOk = !winC.isMinimized();
+        // Maximizar pelo botão e restaurar pelo botão.
+        await winC.webContents.executeJavaScript("document.getElementById('btn-maximize').click()");
+        await new Promise((r) => setTimeout(r, 800));
+        const maximized = winC.isMaximized();
+        const maxIcon = await winC.webContents.executeJavaScript("document.getElementById('btn-maximize').textContent");
+        console.log('SMOKE caption maximize isMaximized=' + maximized + ' icon=' + JSON.stringify(maxIcon));
+        await winC.webContents.executeJavaScript("document.getElementById('btn-maximize').click()");
+        await new Promise((r) => setTimeout(r, 800));
+        const unmaximized = !winC.isMaximized();
+        // Tema escuro: botões continuam visíveis (ícones claros).
+        setTheme('escuro');
+        await new Promise((r) => setTimeout(r, 600));
+        const infoDark = await btnInfo();
+        const darkOk = checkVisible(infoDark, 'escuro');
+        setTheme('claro');
+        captionOk = lightOk && minimized && restoredOk && maximized && unmaximized && darkOk;
+        console.log('SMOKE caption light=' + lightOk + ' minimized=' + minimized + ' restored=' + restoredOk + ' maximized=' + maximized + ' unmaximized=' + unmaximized + ' dark=' + darkOk);
       } catch (err) {
         console.log('SMOKE caption error: ' + err.message);
       }
@@ -3434,17 +3484,21 @@ app.whenReady().then(async () => {
 
       // Teste 12: fechar uma janela não gera exceção no processo principal
       // (bug "Object has been destroyed" ao fechar, visto no Windows).
+      // Fecha CLICANDO no botão de fechar da própria janela (v1.0.3) —
+      // testa o caminho real que o usuário usa.
       let closeOk = false;
       try {
         const winsBefore = BrowserWindow.getAllWindows().length;
         const privWin = createPrivateWindow();
         await new Promise((r) => setTimeout(r, 1500));
         const winsOpen = BrowserWindow.getAllWindows().length;
-        privWin.close();
+        const closeBtn = await privWin.webContents.executeJavaScript("(() => { const el = document.getElementById('btn-close'); if (!el) return null; const r = el.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.width > 0 && r.height > 0 }; })()");
+        console.log('SMOKE close btn=' + JSON.stringify(closeBtn));
+        await privWin.webContents.executeJavaScript("document.getElementById('btn-close').click()");
         await new Promise((r) => setTimeout(r, 1500));
         const winsAfter = BrowserWindow.getAllWindows().length;
         console.log('SMOKE close winsBefore=' + winsBefore + ' winsOpen=' + winsOpen + ' winsAfter=' + winsAfter + ' uncaught=' + (uncaughtError ? uncaughtError.message : 'none'));
-        closeOk = winsOpen === winsBefore + 1 && winsAfter === winsBefore && !uncaughtError;
+        closeOk = winsOpen === winsBefore + 1 && winsAfter === winsBefore && !uncaughtError && !!closeBtn && closeBtn.visible;
       } catch (err) {
         console.log('SMOKE close error: ' + err.message);
       }

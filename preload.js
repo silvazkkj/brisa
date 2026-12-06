@@ -25,6 +25,14 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
     openInternal: (page) => ipcRenderer.invoke('open-internal', page),
     openPrivateWindow: () => ipcRenderer.invoke('open-private-window'),
 
+    // Botões da janela (v1.0.3): minimizar/maximizar/restaurar/fechar,
+    // desenhados na própria faixa do Brisa.
+    windowMinimize: () => ipcRenderer.invoke('window-minimize'),
+    windowMaximizeToggle: () => ipcRenderer.invoke('window-maximize-toggle'),
+    windowClose: () => ipcRenderer.invoke('window-close'),
+    windowGetState: () => ipcRenderer.invoke('window-get-state'),
+    onWindowMaximized: (cb) => ipcRenderer.on('window-maximized', (_e, data) => cb(data)),
+
     // Menus nativos (popups que ficam por cima do conteúdo)
     showMainMenu: () => ipcRenderer.invoke('show-main-menu'),
     showShieldMenu: () => ipcRenderer.invoke('show-shield-menu'),

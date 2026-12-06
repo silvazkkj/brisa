@@ -13,6 +13,15 @@
       <div id="tabs" role="tablist"></div>
       <button id="new-tab-btn" title="Nova guia (Ctrl+T)" aria-label="Nova guia">+</button>
       <div id="private-badge" class="hidden" title="Janela privada — nada é salvo">🕶️ Privada</div>
+      <!-- Botões da janela (v1.0.3): botões PRÓPRIOS do Brisa, desenhados
+           aqui na faixa — o overlay do Windows (v1.0.2) não respondia aos
+           cliques, porque a área de arrastar da faixa cobria a área dele.
+           Os cliques chamam minimize/maximize/close da janela via IPC. -->
+      <div id="window-controls">
+        <button id="btn-minimize" class="win-btn" title="Minimizar" aria-label="Minimizar">─</button>
+        <button id="btn-maximize" class="win-btn" title="Maximizar" aria-label="Maximizar">▢</button>
+        <button id="btn-close" class="win-btn close" title="Fechar" aria-label="Fechar">✕</button>
+      </div>
     </div>
 
     <!-- Linha de navegação -->

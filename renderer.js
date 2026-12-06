@@ -145,6 +145,26 @@ function navigateCurrent() {
 
 // --- Eventos ---
 $('new-tab-btn').addEventListener('click', () => api.newTab());
+
+// Botões da janela (v1.0.3): minimizar/maximizar/restaurar/fechar. O ícone
+// de maximizar vira "restaurar" quando a janela está maximizada.
+const maximizeBtn = $('btn-maximize');
+function setMaximizedIcon(maximized) {
+  maximizeBtn.textContent = maximized ? '❐' : '▢';
+  maximizeBtn.title = maximized ? 'Restaurar' : 'Maximizar';
+  maximizeBtn.setAttribute('aria-label', maximized ? 'Restaurar' : 'Maximizar');
+}
+$('btn-minimize').addEventListener('click', () => api.windowMinimize());
+$('btn-maximize').addEventListener('click', () => {
+  // O ícone troca pelo evento 'window-maximized' (não pelo retorno do IPC:
+  // maximizar/restaurar é assíncrono no sistema operacional, então o estado
+  // lido logo após a chamada ainda pode ser o antigo).
+  api.windowMaximizeToggle();
+});
+$('btn-close').addEventListener('click', () => api.windowClose());
+if (api.onWindowMaximized) {
+  api.onWindowMaximized((data) => { if (data) setMaximizedIcon(!!data.maximized); });
+}
 $('btn-back').addEventListener('click', () => { const t = activeTab(); if (t) api.goBack(t.id); });
 $('btn-forward').addEventListener('click', () => { const t = activeTab(); if (t) api.goForward(t.id); });
 $('btn-reload').addEventListener('click', () => { const t = activeTab(); if (t) api.reload(t.id); });
@@ -275,4 +295,9 @@ updateLater.addEventListener('click', () => api.updateAction('dismiss'));
   await refreshSettings();
   await refreshBookmarks();
   api.tabsList();
+  // Estado inicial do botão maximizar/restaurar.
+  try {
+    const st = await api.windowGetState();
+    if (st && typeof st.maximized === 'boolean') setMaximizedIcon(st.maximized);
+  } catch { /* mantém o ícone padrão (maximizar) */ }
 })();
