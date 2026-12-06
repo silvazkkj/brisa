@@ -68,6 +68,78 @@
         <div><h2>⚡ Desempenho</h2><p>Memória e CPU de cada aba ao vivo, com economia de memória que suspende abas sem uso.</p></div>
         <button class="btn" id="open-performance">Abrir Desempenho</button>
       </div>
+      <div class="row">
+        <div><h2>🌤️ Cidade do clima</h2><p>Cidade da previsão do tempo na nova aba. Padrão: Belo Horizonte.</p></div>
+        <input type="text" id="weatherCity" placeholder="Belo Horizonte" maxlength="60">
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>📥 Importar do Chrome</h2><p>Traga favoritos, histórico e senhas do Google Chrome. Nada do Chrome é apagado ou alterado.</p></div>
+        <button class="btn" id="open-import">Importar do Chrome</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🔐 Senhas salvas</h2><p>Logins salvos pelo Brisa. As senhas ficam <b>só neste PC</b>, guardadas de forma criptografada (cofre do sistema no Windows) — nunca em texto puro.</p></div>
+      </div>
+      <div class="row">
+        <div style="width:100%"><p id="passwords-list" style="max-width:100%">Carregando...</p></div>
+      </div>
+    </div>
+
+    <div class="card" id="perfis">
+      <div class="row">
+        <div><h2>👤 Perfis</h2><p>Cada perfil tem seus próprios favoritos, histórico, configurações, senhas e extensões. O perfil padrão é o que você já usava — os dados atuais viraram o perfil padrão.</p></div>
+      </div>
+      <div class="row">
+        <div style="width:100%"><div id="profiles-list">Carregando...</div></div>
+      </div>
+      <div class="row">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;width:100%">
+          <input type="text" id="new-profile-name" placeholder="Nome do novo perfil" maxlength="30" style="flex:1;min-width:140px">
+          <select id="new-profile-color">
+            <option value="#7c5cff">Roxo</option>
+            <option value="#0891b2">Azul</option>
+            <option value="#34a853">Verde</option>
+            <option value="#f59e0b">Laranja</option>
+            <option value="#ef4444">Vermelho</option>
+            <option value="#ec4899">Rosa</option>
+          </select>
+          <select id="new-profile-avatar">
+            <option value="👤">👤 Pessoa</option>
+            <option value="🦊">🦊 Raposa</option>
+            <option value="🐼">🐼 Panda</option>
+            <option value="🦁">🦁 Leão</option>
+            <option value="🐸">🐸 Sapo</option>
+            <option value="🦄">🦄 Unicórnio</option>
+            <option value="🐳">🐳 Baleia</option>
+            <option value="🌟">🌟 Estrela</option>
+          </select>
+          <button class="btn" id="create-profile">Criar perfil</button>
+        </div>
+      </div>
+      <div id="profile-status" style="font-size:13px;color:var(--text-dim,#9aa3b2);margin-top:6px"></div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🚀 Inicialização e bateria</h2><p>Recursos do Windows para abrir mais rápido e gastar menos bateria.</p></div>
+      </div>
+      <div class="row">
+        <div><h2>⚡ Inicialização rápida</h2><p>Abre o Brisa em segundo plano junto com o Windows, para ele abrir instantaneamente quando você clicar. Vem desligado por padrão. Só funciona no Windows.</p></div>
+        <label class="switch"><input type="checkbox" id="startupBoost"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🔋 Economia de bateria</h2><p>Quando o notebook estiver na bateria, reduz as animações e espaça as verificações em segundo plano. <span id="battery-status">Verificando...</span></p></div>
+        <label class="switch"><input type="checkbox" id="batterySaver"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>✨ Efeito Mica (Windows 11)</h2><p>Fundo translúcido estilo Windows 11 na janela. Sem suporte, vale o tema normal do Brisa. Vale após reiniciar.</p></div>
+        <label class="switch"><input type="checkbox" id="micaEffect"><span class="slider"></span></label>
+      </div>
     </div>
 
     <div class="card">
@@ -241,6 +313,18 @@
       $('translateTarget').value = s.translateTarget || 'pt';
       renderAlwaysList(s.alwaysTranslate || []);
       updateGoogleStatus();
+      // v1.0.5
+      $('weatherCity').value = s.weatherCity || 'Belo Horizonte';
+      $('startupBoost').checked = !!s.startupBoost;
+      $('batterySaver').checked = s.batterySaver !== false;
+      $('micaEffect').checked = s.micaEffect !== false;
+      renderPasswords();
+      renderProfiles();
+      updateBatteryStatus();
+      if (location.hash === '#perfis') {
+        const el = $('perfis');
+        if (el) el.scrollIntoView();
+      }
       $('version').innerHTML =
         '<b>Brisa ' + (res.version || '1.0.0') + '</b><br>' +
         'Motor: Chromium ' + (res.engine && res.engine.chrome ? res.engine.chrome : 'atualizado') + ' (via Electron ' + (res.engine && res.engine.electron ? res.engine.electron : '') + ')<br>' +
@@ -442,6 +526,135 @@
     }
 
     $('open-performance').addEventListener('click', () => api.openInternal('desempenho'));
+
+    // --- v1.0.5: importar do Chrome, senhas, perfis, Windows ---
+    $('open-import').addEventListener('click', () => api.openInternal('import'));
+    $('weatherCity').addEventListener('change', (e) => save({ weatherCity: e.target.value.trim() || 'Belo Horizonte' }, 'Cidade do clima alterada ✓'));
+    $('startupBoost').addEventListener('change', (e) => save({ startupBoost: e.target.checked }, e.target.checked ? 'Inicialização rápida ativada ✓ O Brisa vai abrir em segundo plano junto com o Windows.' : 'Inicialização rápida desativada ✓'));
+    $('batterySaver').addEventListener('change', (e) => save({ batterySaver: e.target.checked }, e.target.checked ? 'Economia de bateria ativada ✓' : 'Economia de bateria desativada ✓'));
+    $('micaEffect').addEventListener('change', (e) => save({ micaEffect: e.target.checked }, 'Preferência salva ✓ Reinicie o navegador para aplicar o efeito Mica.'));
+
+    async function renderPasswords() {
+      const el = $('passwords-list');
+      const res = await api.passwordsList();
+      if (!res || !res.ok) { el.textContent = 'Não foi possível carregar as senhas.'; return; }
+      if (!res.logins.length) {
+        el.textContent = 'Nenhuma senha salva ainda. Quando você entrar em um site, o Brisa oferece salvar a senha — e preenche sozinho nas próximas visitas.';
+        return;
+      }
+      el.innerHTML = '';
+      for (const l of res.logins) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 0;font-size:13.5px';
+        const info = document.createElement('div');
+        info.style.cssText = 'flex:1;min-width:0';
+        const origin = document.createElement('b');
+        origin.textContent = l.origin;
+        const user = document.createElement('span');
+        user.textContent = ' — ' + l.username;
+        const pass = document.createElement('span');
+        pass.textContent = ' • ••••••••';
+        pass.style.cssText = 'color:var(--text-dim,#9aa3b2)';
+        info.append(origin, user, pass);
+        const show = document.createElement('button');
+        show.textContent = 'Mostrar';
+        show.style.cssText = 'background:none;border:none;color:var(--accent,#7c5cff);cursor:pointer;font-size:12.5px;text-decoration:underline';
+        show.addEventListener('click', async () => {
+          if (pass.dataset.shown === '1') { pass.textContent = ' • ••••••••'; pass.dataset.shown = ''; show.textContent = 'Mostrar'; return; }
+          const r = await api.passwordsReveal(l.id);
+          if (r && r.ok) { pass.textContent = ' • ' + r.password; pass.dataset.shown = '1'; show.textContent = 'Ocultar'; }
+        });
+        const edit = document.createElement('button');
+        edit.textContent = 'Editar';
+        edit.style.cssText = show.style.cssText;
+        edit.addEventListener('click', async () => {
+          const user2 = window.prompt('Nome de usuário:', l.username);
+          if (user2 === null) return;
+          const pass2 = window.prompt('Nova senha (deixe em branco para manter a atual):', '');
+          if (pass2 === null) return;
+          const patch = {};
+          if (user2.trim()) patch.username = user2.trim();
+          if (pass2) patch.password = pass2;
+          await api.passwordsUpdate(l.id, patch);
+          renderPasswords();
+        });
+        const del = document.createElement('button');
+        del.textContent = 'Excluir';
+        del.style.cssText = 'background:none;border:none;color:#ff8a8a;cursor:pointer;font-size:12.5px;text-decoration:underline';
+        del.addEventListener('click', async () => {
+          if (!window.confirm('Excluir o login de ' + l.origin + ' (' + l.username + ')?')) return;
+          await api.passwordsDelete(l.id);
+          renderPasswords();
+        });
+        row.append(info, show, edit, del);
+        el.appendChild(row);
+      }
+    }
+
+    async function renderProfiles() {
+      const el = $('profiles-list');
+      const res = await api.profilesList();
+      if (!res || !res.ok) { el.textContent = 'Não foi possível carregar os perfis.'; return; }
+      el.innerHTML = '';
+      for (const p of res.profiles) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 0;font-size:14px';
+        const badge = document.createElement('span');
+        badge.textContent = p.avatar;
+        badge.style.cssText = 'width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;color:#fff;background:' + p.color;
+        const name = document.createElement('div');
+        name.style.cssText = 'flex:1;min-width:0';
+        name.textContent = p.name + (p.id === res.activeId ? ' (atual)' : '');
+        row.append(badge, name);
+        if (p.id !== res.activeId) {
+          const use = document.createElement('button');
+          use.className = 'btn';
+          use.textContent = 'Usar este perfil';
+          use.addEventListener('click', async () => {
+            $('profile-status').textContent = 'Trocando para o perfil "' + p.name + '"...';
+            await api.profilesSwitch(p.id);
+          });
+          row.appendChild(use);
+        }
+        if (p.id !== 'default') {
+          const del = document.createElement('button');
+          del.className = 'btn danger';
+          del.textContent = 'Excluir';
+          del.addEventListener('click', async () => {
+            if (!window.confirm('Excluir o perfil "' + p.name + '" e todos os dados dele (favoritos, histórico, senhas, extensões)?')) return;
+            await api.profilesDelete(p.id);
+            renderProfiles();
+          });
+          row.appendChild(del);
+        }
+        el.appendChild(row);
+      }
+    }
+
+    $('create-profile').addEventListener('click', async () => {
+      const name = $('new-profile-name').value.trim();
+      if (!name) { $('profile-status').textContent = 'Dê um nome para o perfil.'; return; }
+      const res = await api.profilesCreate({ name, color: $('new-profile-color').value, avatar: $('new-profile-avatar').value });
+      if (res && res.ok) {
+        $('profile-status').textContent = 'Perfil "' + name + '" criado ✓ Clique em "Usar este perfil" para trocar para ele.';
+        $('new-profile-name').value = '';
+        renderProfiles();
+      } else {
+        $('profile-status').textContent = 'Não foi possível criar o perfil: ' + ((res && res.error) || 'erro desconhecido');
+      }
+    });
+
+    async function updateBatteryStatus() {
+      const el = $('battery-status');
+      if (!el || !api.batteryStatus) return;
+      try {
+        const res = await api.batteryStatus();
+        if (!res || !res.ok) return;
+        el.textContent = res.onBattery
+          ? 'Agora: na bateria' + (res.saverActive ? ' — economia de bateria ativa ✓' : ' — economia desligada nas configurações')
+          : 'Agora: na tomada.';
+      } catch { /* sem status */ }
+    }
     $('phishingBlock').addEventListener('change', (e) => save({ phishingBlock: e.target.checked }, e.target.checked ? 'Bloqueio de sites perigosos ativado ✓' : 'Bloqueio de sites perigosos desativado ✓'));
     $('fingerprintProtection').addEventListener('change', (e) => save({ fingerprintProtection: e.target.checked }, e.target.checked ? 'Proteção contra impressão digital ativada ✓' : 'Proteção contra impressão digital desativada ✓'));
     $('dohEnabled').addEventListener('change', (e) => save({ dohEnabled: e.target.checked }, e.target.checked ? 'DNS seguro ativado ✓' : 'DNS seguro desativado ✓'));

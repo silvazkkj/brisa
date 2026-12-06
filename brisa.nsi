@@ -1,4 +1,4 @@
-; Instalador do Brisa 1.0.4 — NSIS 3.09, compilado no Linux com makensis
+; Instalador do Brisa 1.0.5 — NSIS 3.09, compilado no Linux com makensis
 ; Instalacao por usuario em %LOCALAPPDATA%\Programs\Brisa (sem admin),
 ; compativel com o electron-updater (atualizacao automatica do Brisa).
 
@@ -6,7 +6,7 @@
 !include "FileFunc.nsh"
 
 !define APP_NAME "Brisa"
-!define APP_VERSION "1.0.4"
+!define APP_VERSION "1.0.5"
 !define APP_PUBLISHER "silvazkkj"
 !define APP_URL "https://github.com/silvazkkj/brisa"
 !define APP_EXE "Brisa.exe"
@@ -14,12 +14,12 @@
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brisa"
 
 Name "${APP_NAME} ${APP_VERSION}"
-OutFile "dist\Brisa Setup 1.0.4.exe"
+OutFile "dist\Brisa Setup 1.0.5.exe"
 InstallDir "${INSTALL_DIR}"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
 
-VIProductVersion "1.0.4.0"
+VIProductVersion "1.0.5.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
@@ -131,6 +131,14 @@ Section "Brisa" SecBrisa
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
+
+  ; Tarefa agendada de atualização (v1.0.5, item 9d): verifica e baixa
+  ; atualizações todo dia às 9h, mesmo com o navegador fechado (estilo
+  ; Google Update). Tarefa por usuário, sem precisar de administrador.
+  ; Best-effort: se o schtasks falhar, a instalação continua — o próprio
+  ; Brisa recria/remove a tarefa ao abrir, conforme a opção "Atualizar o
+  ; Brisa automaticamente" em Configurações.
+  ExecWait `"$WINDIR\System32\schtasks.exe" /create /tn "BrisaUpdate" /tr "\"$INSTDIR\${APP_EXE}\" --check-update" /sc daily /st 09:00 /f`
 SectionEnd
 
 Section "Uninstall"
@@ -141,4 +149,6 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\Brisa"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  ; Remove a tarefa agendada de atualização (v1.0.5, item 9d).
+  ExecWait `"$WINDIR\System32\schtasks.exe" /delete /tn "BrisaUpdate" /f`
 SectionEnd

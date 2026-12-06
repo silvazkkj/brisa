@@ -36,6 +36,7 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
     // Menus nativos (popups que ficam por cima do conteúdo)
     showMainMenu: () => ipcRenderer.invoke('show-main-menu'),
     showShieldMenu: () => ipcRenderer.invoke('show-shield-menu'),
+    showProfileMenu: () => ipcRenderer.invoke('show-profile-menu'),
 
     // Eventos do processo principal
     onTabsUpdate: (cb) => ipcRenderer.on('tabs-updated', (_e, data) => cb(data)),
@@ -43,6 +44,8 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
     onBookmarksUpdated: (cb) => ipcRenderer.on('bookmarks-updated', (_e, items) => cb(items)),
     onDownloadUpdated: (cb) => ipcRenderer.on('download-updated', (_e, item) => cb(item)),
     onFocusAddress: (cb) => ipcRenderer.on('focus-address', () => cb()),
+    onPasswordOffer: (cb) => ipcRenderer.on('password-offer', (_e, data) => cb(data)),
+    onBatterySaver: (cb) => ipcRenderer.on('battery-saver', (_e, data) => cb(data)),
 
     // Configurações
     getSettings: () => ipcRenderer.invoke('settings-get'),
@@ -120,6 +123,57 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
     // Diversos
     showMessage: (title, message) => ipcRenderer.invoke('show-message', { title, message }),
     restartBrowser: () => ipcRenderer.invoke('app-restart'),
+
+    // Modo de leitura (v1.0.5)
+    readerOpen: () => ipcRenderer.invoke('reader-open'),
+    readerGet: (id) => ipcRenderer.invoke('reader-get', id),
+    readerBack: (sourceUrl) => ipcRenderer.invoke('reader-back', sourceUrl),
+
+    // Grupos de abas (v1.0.5)
+    tabGroupsList: () => ipcRenderer.invoke('tab-groups-list'),
+    tabGroupCreate: (name, color, tabId) => ipcRenderer.invoke('tab-group-create', name, color, tabId),
+    tabGroupRename: (id, name) => ipcRenderer.invoke('tab-group-rename', id, name),
+    tabGroupColor: (id, color) => ipcRenderer.invoke('tab-group-color', id, color),
+    tabGroupToggle: (id) => ipcRenderer.invoke('tab-group-toggle', id),
+    tabGroupMove: (tabId, groupId) => ipcRenderer.invoke('tab-group-move', tabId, groupId),
+    tabGroupCloseAll: (id) => ipcRenderer.invoke('tab-group-close-all', id),
+    tabGroupDelete: (id) => ipcRenderer.invoke('tab-group-delete', id),
+
+    // Importação do Chrome (v1.0.5)
+    importDetectChrome: () => ipcRenderer.invoke('import-detect-chrome'),
+    importRunChrome: (profileDir) => ipcRenderer.invoke('import-run-chrome', profileDir),
+
+    // Gerenciador de senhas (v1.0.5)
+    passwordsList: () => ipcRenderer.invoke('passwords-list'),
+    passwordsReveal: (id) => ipcRenderer.invoke('passwords-reveal', id),
+    passwordsSave: (login) => ipcRenderer.invoke('passwords-save', login),
+    passwordsUpdate: (id, patch) => ipcRenderer.invoke('passwords-update', id, patch),
+    passwordsDelete: (id) => ipcRenderer.invoke('passwords-delete', id),
+    passwordNever: (origin) => ipcRenderer.invoke('password-never', origin),
+
+    // Perfis (v1.0.5)
+    profilesList: () => ipcRenderer.invoke('profiles-list'),
+    profilesCreate: (data) => ipcRenderer.invoke('profiles-create', data),
+    profilesUpdate: (id, patch) => ipcRenderer.invoke('profiles-update', id, patch),
+    profilesDelete: (id) => ipcRenderer.invoke('profiles-delete', id),
+    profilesSwitch: (id) => ipcRenderer.invoke('profiles-switch', id),
+
+    // QR code e captura de tela (v1.0.5)
+    qrGenerate: (url) => ipcRenderer.invoke('qr-generate', url),
+    qrOpenPage: () => ipcRenderer.invoke('qr-open-page'),
+    captureVisible: () => ipcRenderer.invoke('capture-visible'),
+    captureFull: () => ipcRenderer.invoke('capture-full'),
+
+    // Atalhos da nova aba (v1.0.5, item 8)
+    shortcutsGet: () => ipcRenderer.invoke('shortcuts-get'),
+    shortcutsAdd: (data) => ipcRenderer.invoke('shortcuts-add', data),
+    shortcutsRemove: (url) => ipcRenderer.invoke('shortcuts-remove', url),
+
+    // Otimizações do Windows (v1.0.5, item 9)
+    batteryStatus: () => ipcRenderer.invoke('battery-status'),
+    batteryReport: (onBattery) => ipcRenderer.invoke('battery-report', onBattery),
+    windowsFeaturesStatus: () => ipcRenderer.invoke('windows-features-status'),
+    windowsFeaturesSync: () => ipcRenderer.invoke('windows-features-sync'),
   });
 }
 
@@ -452,4 +506,60 @@ function brisaWebStoreShim() {
     } catch (e) { /* sem observer: vale o fallback abaixo */ }
     document.addEventListener('DOMContentLoaded', inject, { once: true });
   } catch (e) { /* sem shim: a loja pode mostrar o banner */ }
+})();
+
+// --- Gerenciador de senhas (v1.0.5) ------------------------------------------
+// Roda em todas as páginas (não só nas internas): detecta o envio de um
+// formulário de login e oferece salvar a senha; preenche o login salvo
+// quando a página tem campo de senha. Páginas internas (file://) não têm
+// login de site — por isso são ignoradas aqui.
+(function brisaPasswordManager() {
+  try {
+    if (typeof location === 'undefined' || location.protocol === 'file:') return;
+    var USER_SELECTORS = 'input[type="email"], input[autocomplete*="username" i], input[name*="user" i], input[name*="email" i], input[type="text"]';
+    function findLoginFields() {
+      var pass = document.querySelector('input[type="password"]');
+      if (!pass) return null;
+      var scope = pass.closest('form') || document;
+      var user = scope.querySelector(USER_SELECTORS);
+      return { pass: pass, user: user };
+    }
+    function tryAutofill() {
+      try {
+        var fields = findLoginFields();
+        if (!fields || fields.pass.value) return;
+        ipcRenderer.invoke('passwords-get-for-origin', location.origin).then(function (res) {
+          if (!res || !res.ok || !res.login) return;
+          var f = findLoginFields();
+          if (!f) return;
+          if (f.user && !f.user.value) {
+            f.user.value = res.login.username;
+            f.user.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          if (!f.pass.value) {
+            f.pass.value = res.login.password;
+            f.pass.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        }).catch(function () { /* sem preenchimento */ });
+      } catch (e) { /* sem preenchimento */ }
+    }
+    document.addEventListener('submit', function (e) {
+      try {
+        var form = e.target;
+        if (!form || form.tagName !== 'FORM') return;
+        var pass = form.querySelector('input[type="password"]');
+        if (!pass || !pass.value) return;
+        var user = form.querySelector(USER_SELECTORS);
+        var username = user ? String(user.value || '').trim() : '';
+        if (!username) return;
+        ipcRenderer.invoke('password-offer', { origin: location.origin, username: username, password: pass.value }).catch(function () {});
+      } catch (err) { /* ignora */ }
+    }, true);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(tryAutofill, 300); });
+    else setTimeout(tryAutofill, 300);
+    // Páginas que montam o formulário depois (SPA): tenta de novo ao focar o campo de senha.
+    document.addEventListener('focusin', function (e) {
+      if (e.target && e.target.type === 'password') setTimeout(tryAutofill, 200);
+    });
+  } catch (e) { /* sem gerenciador de senhas nesta página */ }
 })();

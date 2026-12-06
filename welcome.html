@@ -43,6 +43,7 @@
       <div class="hint">Opcional — usamos só para te cumprimentar na nova guia. Você pode mudar depois em Configurações.</div>
       <button class="btn" type="submit" id="btn-continue">Continuar</button>
     </form>
+    <button class="btn ghost" id="btn-import" style="margin-top:12px">📥 Importar favoritos e senhas do Chrome</button>
     <button class="skip" id="btn-skip">Pular por enquanto</button>
   </div>
 
@@ -82,6 +83,7 @@
       finishName($('name-input').value);
     });
     $('btn-skip').addEventListener('click', () => finishName(''));
+    $('btn-import').addEventListener('click', () => { if (api) api.openInternal('import'); });
     $('btn-skip-sync').addEventListener('click', goNewtab);
     $('btn-google').addEventListener('click', async () => {
       const btn = $('btn-google');

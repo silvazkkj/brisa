@@ -45,9 +45,9 @@ button:disabled { opacity: 0.35; cursor: default; background: none; }
 /* ---------- Barra de ferramentas ---------- */
 #toolbar { min-height: 96px; display: flex; flex-direction: column; background: linear-gradient(180deg, var(--bg-2), var(--bg)); border-bottom: 1px solid var(--border); }
 
-/* ---------- Barras de tradução e de atualização ---------- */
-#translate-bar, #update-bar { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--bg-2); border-top: 1px solid var(--border); font-size: 13.5px; }
-#translate-bar span, #update-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ---------- Barras de tradução, de senha e de atualização ---------- */
+#translate-bar, #update-bar, #password-bar { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--bg-2); border-top: 1px solid var(--border); font-size: 13.5px; }
+#translate-bar span, #update-bar span, #password-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bar-btn { background: var(--bg-3); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; flex-shrink: 0; }
 .bar-btn.primary { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; }
 .bar-btn:disabled { opacity: .5; cursor: default; }
@@ -94,6 +94,48 @@ body.light #btn-close:hover { background: #e81123; color: #fff; }
   display: flex; align-items: center; justify-content: center;
 }
 #new-tab-btn:hover { background: #3a4058; color: #fff; }
+
+/* ---------- Botão de perfil (v1.0.5) ---------- */
+.profile-btn { font-size: 15px !important; background: var(--accent); color: #fff !important; }
+.profile-btn:hover { filter: brightness(1.15); color: #fff !important; }
+
+/* ---------- Grupos de abas (v1.0.5) ---------- */
+.group-chip {
+  display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 6px 0 8px;
+  border-radius: 9px 9px 0 0; font-size: 12px; font-weight: 600; cursor: pointer;
+  flex-shrink: 0; white-space: nowrap; -webkit-app-region: no-drag;
+  color: #fff; max-width: 170px;
+}
+.group-chip .group-dot { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,.85); flex-shrink: 0; }
+.group-chip .group-name { overflow: hidden; text-overflow: ellipsis; }
+.group-chip .group-arrow { font-size: 10px; opacity: .8; }
+.group-chip .group-close { width: 16px; height: 16px; border-radius: 50%; font-size: 11px; line-height: 1; color: rgba(255,255,255,.9); flex-shrink: 0; }
+.group-chip .group-close:hover { background: rgba(0,0,0,.25); color: #fff; }
+.group-chip.drag-over { outline: 2px dashed #fff; outline-offset: -2px; }
+.tab.in-group { border-left-width: 3px; }
+.tab.dragging { opacity: .45; }
+
+/* Menu de contexto da aba (grupos) */
+#tab-menu {
+  position: fixed; z-index: 1000; min-width: 220px; padding: 6px;
+  background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 13px;
+}
+#tab-menu button {
+  display: block; width: 100%; text-align: left; padding: 8px 10px;
+  border-radius: 7px; font-size: 13px; color: var(--text);
+}
+#tab-menu button:hover { background: var(--hover); }
+#tab-menu .menu-sep { height: 1px; background: var(--border); margin: 5px 4px; }
+#tab-menu .menu-title { padding: 6px 10px 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--text-dim); }
+
+/* ---------- Economia de bateria (v1.0.5, item 9b) ----------
+   Na bateria, as animações e transições da interface são reduzidas ao
+   mínimo, para gastar menos energia. */
+body.battery-saver *, body.battery-saver *::before, body.battery-saver *::after {
+  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+}
 #private-badge {
   align-self: center; flex-shrink: 0; font-size: 11.5px; font-weight: 600;
   color: #f0abfc; background: #3b0764; border: 1px solid #7e22ce;

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Importar do Chrome — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 40px 24px; }
+  body.light { background: #f2f3f7; color: #1c1e26; }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 26px; margin-bottom: 6px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 28px; line-height: 1.6; }
+  .card { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
+  body.light .card { background: #fff; border-color: #d8dbe6; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+  .row + .row { border-top: 1px solid var(--border, #2c3040); }
+  body.light .row + .row { border-top-color: #e8eaf1; }
+  .row h2 { font-size: 15px; }
+  .row p { font-size: 13px; color: var(--text-dim, #9aa3b2); margin-top: 3px; max-width: 380px; line-height: 1.5; }
+  .btn { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; flex-shrink: 0; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); }
+  #status { font-size: 14px; line-height: 1.7; color: var(--text-dim, #9aa3b2); min-height: 20px; }
+  #status b { color: var(--text, #eef0f6); }
+  body.light #status b { color: #1c1e26; }
+  #status .ok { color: var(--success, #34d399); }
+  #status .warn { color: #f59e0b; }
+  .note { font-size: 12.5px; color: var(--text-dim, #9aa3b2); line-height: 1.6; margin-top: 12px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>📥 Importar do Chrome</h1>
+    <p class="sub">Traga seus favoritos, histórico e senhas do Google Chrome para o Brisa. <b>Nada do Chrome é apagado ou alterado</b> — o Brisa só lê os arquivos dele.</p>
+
+    <div class="card" id="detect-card">
+      <div id="status">Procurando perfis do Chrome neste computador...</div>
+      <div id="profiles"></div>
+    </div>
+
+    <p class="note">🔐 <b>Sobre as senhas:</b> o Chrome protege as senhas com a criptografia do Windows (DPAPI). O Brisa descriptografa as que conseguir com o cofre do sistema e guarda no gerenciador de senhas do Brisa, criptografadas, só neste PC. Se alguma senha não puder ser trazida (por exemplo, se o Chrome estiver com outro perfil do Windows ou a chave tiver mudado), o Brisa importa os favoritos e o histórico normalmente e avisa quantas senhas ficaram para trás — sem inventar nada.</p>
+  </div>
+
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    const $ = (id) => document.getElementById(id);
+
+    function profileRow(p) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const info = document.createElement('div');
+      const h = document.createElement('h2');
+      h.textContent = '👤 ' + p.name;
+      const d = document.createElement('p');
+      const parts = [];
+      if (p.hasBookmarks) parts.push('favoritos');
+      if (p.hasHistory) parts.push('histórico');
+      if (p.hasLogins) parts.push('senhas');
+      d.textContent = parts.length ? 'Disponível: ' + parts.join(', ') + '.' : 'Nenhum dado encontrado neste perfil.';
+      info.append(h, d);
+      const btn = document.createElement('button');
+      btn.className = 'btn';
+      btn.textContent = 'Importar';
+      btn.disabled = parts.length === 0;
+      btn.addEventListener('click', () => runImport(p, btn));
+      row.append(info, btn);
+      return row;
+    }
+
+    async function runImport(p, btn) {
+      btn.disabled = true;
+      $('status').innerHTML = 'Importando de <b>' + p.name + '</b>... (favoritos, histórico e senhas)';
+      const res = await api.importRunChrome(p.dir);
+      if (!res || !res.ok) {
+        $('status').innerHTML = '<span class="warn">Não foi possível importar: ' + ((res && res.error) || 'erro desconhecido') + '</span>';
+        btn.disabled = false;
+        return;
+      }
+      let html = '<b>Importação concluída ✓</b><br>';
+      html += '⭐ Favoritos: ' + res.bookmarksAdded + ' novos (' + res.bookmarksFound + ' encontrados no Chrome)<br>';
+      html += '🕐 Histórico: ' + res.historyAdded + ' novos (' + res.historyFound + ' encontrados)<br>';
+      if (res.passwordsFound > 0) {
+        html += '🔐 Senhas: <span class="ok">' + res.passwordsImported + ' importadas</span>';
+        if (res.passwordsFailed > 0) {
+          html += ' · <span class="warn">' + res.passwordsFailed + ' não foi possível trazer</span>';
+          if (res.passwordReason) html += ' (' + res.passwordReason + ')';
+        }
+        html += '<br>';
+      } else {
+        html += '🔐 Senhas: nenhuma senha salva encontrada neste perfil do Chrome.<br>';
+      }
+      if (res.errors && res.errors.length) html += '<span class="warn">Avisos: ' + res.errors.join(' · ') + '</span><br>';
+      html += 'Nada do Chrome foi apagado ou alterado.';
+      $('status').innerHTML = html;
+      btn.disabled = false;
+    }
+
+    async function load() {
+      const res = await api.importDetectChrome();
+      if (!res || !res.ok) {
+        $('status').textContent = 'Não foi possível procurar o Chrome: ' + ((res && res.error) || 'erro desconhecido');
+        return;
+      }
+      if (!res.profiles || res.profiles.length === 0) {
+        $('status').innerHTML = 'Nenhum perfil do Chrome foi encontrado neste computador.'
+          + (res.root ? '<br><span style="font-size:13px">Procurado em: ' + res.root + '</span>' : '')
+          + '<br><br>Se o Chrome estiver instalado, feche-o antes de importar (ele trava os arquivos enquanto está aberto).';
+        return;
+      }
+      $('status').textContent = 'Perfis do Chrome encontrados — escolha um para importar:';
+      const list = $('profiles');
+      for (const p of res.profiles) list.appendChild(profileRow(p));
+    }
+    load();
+  </script>
+</body>
+</html>

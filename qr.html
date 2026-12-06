@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR code da página — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 24px; font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--text, #eef0f6); background: var(--bg, #12141a);
+  }
+  body.light { background: #f2f3f7; color: #1c1e26; }
+  .card { width: min(440px, 94vw); text-align: center; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 20px; padding: 32px 28px; }
+  body.light .card { background: #fff; border-color: #d8dbe6; }
+  h1 { font-size: 21px; margin-bottom: 6px; }
+  p.sub { color: var(--text-dim, #9aa3b2); font-size: 14px; line-height: 1.6; margin-bottom: 20px; }
+  .qr-box { background: #fff; border-radius: 16px; padding: 16px; display: inline-block; margin-bottom: 18px; }
+  .qr-box img { width: 260px; height: 260px; display: block; }
+  #url { font-size: 13px; color: var(--text-dim, #9aa3b2); word-break: break-all; line-height: 1.5; margin-bottom: 8px; }
+  #status { font-size: 13.5px; color: var(--text-dim, #9aa3b2); min-height: 18px; }
+  .note { margin-top: 16px; font-size: 12.5px; color: var(--text-dim, #9aa3b2); line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>📱 QR code da página</h1>
+    <p class="sub">Aponte a câmera do celular para abrir esta página nele.</p>
+    <div class="qr-box"><img id="qr" alt="QR code da página"></div>
+    <div id="url"></div>
+    <div id="status">Gerando o QR code...</div>
+    <p class="note">O QR code é gerado neste computador, sem enviar o endereço para nenhum servidor.</p>
+  </div>
+
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    const $ = (id) => document.getElementById(id);
+
+    async function load() {
+      const url = decodeURIComponent((location.hash || '').slice(1));
+      if (!url || !/^https?:\/\//.test(url)) {
+        $('status').textContent = 'Esta página não tem um endereço web para transformar em QR code.';
+        $('qr').style.display = 'none';
+        return;
+      }
+      $('url').textContent = url;
+      document.title = 'QR code — ' + url;
+      const res = await api.qrGenerate(url);
+      if (res && res.ok) {
+        $('qr').src = res.dataUrl;
+        $('status').textContent = 'Pronto ✓';
+      } else {
+        $('status').textContent = 'Não foi possível gerar o QR code: ' + ((res && res.error) || 'erro desconhecido');
+        $('qr').style.display = 'none';
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

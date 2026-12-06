@@ -7,10 +7,12 @@ const $ = (id) => document.getElementById(id);
 const tabsEl = $('tabs');
 const addressEl = $('address');
 
-let state = { tabs: [], activeTabId: null, isPrivate: false };
+let state = { tabs: [], activeTabId: null, isPrivate: false, groups: [], profile: null };
 let bookmarks = [];
 let settings = null;
 let addressFocused = false;
+
+const GROUP_COLORS = ['#7c5cff', '#0891b2', '#34a853', '#f59e0b', '#ef4444', '#ec4899', '#64748b'];
 
 function activeTab() {
   return state.tabs.find((t) => t.id === state.activeTabId) || null;
@@ -25,6 +27,9 @@ function displayUrl(url) {
     if (url.includes('downloads.html')) return 'brisa://downloads';
     if (url.includes('bookmarks.html')) return 'brisa://favoritos';
     if (url.includes('error.html')) return '';
+    if (url.includes('reader.html')) return 'brisa://leitura';
+    if (url.includes('qr.html')) return 'brisa://qr';
+    if (url.includes('import.html')) return 'brisa://importar';
     return url;
   }
   return url;
@@ -62,45 +67,217 @@ function render() {
 
   $('private-badge').classList.toggle('hidden', !state.isPrivate);
   document.title = tab ? `${tab.title} — Brisa` : 'Brisa';
+
+  // Modo de leitura (v1.0.5): o botão 📖 só aparece quando a página ativa
+  // foi detectada como artigo/notícia.
+  $('btn-reader').classList.toggle('hidden', !(tab && tab.readable));
+
+  // Perfil ativo (v1.0.5): avatar + cor do perfil no botão.
+  const profileBtn = $('btn-profile');
+  if (state.profile) {
+    profileBtn.textContent = state.profile.avatar || '👤';
+    profileBtn.style.background = state.profile.color || '';
+    profileBtn.title = 'Perfil: ' + state.profile.name + ' — clique para trocar de perfil';
+  }
 }
 
 // Elementos das abas reutilizados entre renders (chave = id da aba).
 const tabEls = new Map(); // tabId -> { el, icon, title }
+const groupEls = new Map(); // groupId -> { el, nameEl, countEl }
+function tabElFor(tab) {
+  let rec = tabEls.get(tab.id);
+  if (rec) return rec;
+  const el = document.createElement('div');
+  el.setAttribute('role', 'tab');
+  el.draggable = true;
+  const icon = document.createElement('span');
+  icon.className = 'tab-icon';
+  const title = document.createElement('span');
+  title.className = 'tab-title';
+  const close = document.createElement('button');
+  close.className = 'tab-close';
+  close.textContent = '×';
+  close.title = 'Fechar guia';
+  close.addEventListener('click', (e) => { e.stopPropagation(); api.closeTab(tab.id); });
+  el.append(icon, title, close);
+  el.addEventListener('click', () => api.activateTab(tab.id));
+  el.addEventListener('auxclick', (e) => { if (e.button === 1) api.closeTab(tab.id); });
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); showTabMenu(tab, e.clientX, e.clientY); });
+  el.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData('text/brisa-tab', String(tab.id));
+    e.dataTransfer.effectAllowed = 'move';
+    el.classList.add('dragging');
+  });
+  el.addEventListener('dragend', () => el.classList.remove('dragging'));
+  el.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const draggedId = Number(e.dataTransfer.getData('text/brisa-tab') || '0');
+    if (draggedId && draggedId !== tab.id) api.tabGroupMove(draggedId, el.dataset.groupId || null);
+  });
+  rec = { el, icon, title };
+  tabEls.set(tab.id, rec);
+  return rec;
+}
+
+function groupChipFor(group) {
+  let rec = groupEls.get(group.id);
+  if (rec) return rec;
+  const el = document.createElement('div');
+  el.className = 'group-chip';
+  el.title = 'Grupo — clique para recolher/expandir • duplo clique no nome para renomear';
+  const dot = document.createElement('span');
+  dot.className = 'group-dot';
+  dot.title = 'Cor do grupo — clique para trocar';
+  const arrow = document.createElement('span');
+  arrow.className = 'group-arrow';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'group-name';
+  const countEl = document.createElement('span');
+  countEl.className = 'group-count';
+  const close = document.createElement('button');
+  close.className = 'group-close';
+  close.textContent = '×';
+  close.title = 'Fechar todas as abas do grupo';
+  el.append(dot, arrow, nameEl, countEl, close);
+  dot.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const idx = GROUP_COLORS.indexOf(el.dataset.color || '');
+    api.tabGroupColor(group.id, GROUP_COLORS[(idx + 1) % GROUP_COLORS.length]);
+  });
+  nameEl.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    const name = window.prompt('Nome do grupo:', nameEl.textContent);
+    if (name !== null && name.trim()) api.tabGroupRename(group.id, name.trim());
+  });
+  close.addEventListener('click', (e) => {
+    e.stopPropagation();
+    api.tabGroupCloseAll(group.id);
+  });
+  el.addEventListener('click', () => api.tabGroupToggle(group.id));
+  el.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; el.classList.add('drag-over'); });
+  el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+  el.addEventListener('drop', (e) => {
+    e.preventDefault();
+    el.classList.remove('drag-over');
+    const draggedId = Number(e.dataTransfer.getData('text/brisa-tab') || '0');
+    if (draggedId) api.tabGroupMove(draggedId, group.id);
+  });
+  rec = { el, nameEl, countEl, arrow };
+  groupEls.set(group.id, rec);
+  return rec;
+}
+
 function renderTabs() {
-  const seen = new Set();
+  const seenTabs = new Set();
+  const seenGroups = new Set();
+  const groupById = new Map((state.groups || []).map((g) => [g.id, g]));
+  const tabsByGroup = new Map();
+  const ungrouped = [];
   for (const tab of state.tabs) {
-    seen.add(tab.id);
-    let rec = tabEls.get(tab.id);
-    if (!rec) {
-      const el = document.createElement('div');
-      el.setAttribute('role', 'tab');
-      const icon = document.createElement('span');
-      icon.className = 'tab-icon';
-      const title = document.createElement('span');
-      title.className = 'tab-title';
-      const close = document.createElement('button');
-      close.className = 'tab-close';
-      close.textContent = '×';
-      close.title = 'Fechar guia';
-      close.addEventListener('click', (e) => { e.stopPropagation(); api.closeTab(tab.id); });
-      el.append(icon, title, close);
-      el.addEventListener('click', () => api.activateTab(tab.id));
-      el.addEventListener('auxclick', (e) => { if (e.button === 1) api.closeTab(tab.id); });
-      rec = { el, icon, title };
-      tabEls.set(tab.id, rec);
+    seenTabs.add(tab.id);
+    if (tab.groupId && groupById.has(tab.groupId)) {
+      if (!tabsByGroup.has(tab.groupId)) tabsByGroup.set(tab.groupId, []);
+      tabsByGroup.get(tab.groupId).push(tab);
+    } else {
+      ungrouped.push(tab);
     }
-    rec.el.className = 'tab' + (tab.id === state.activeTabId ? ' active' : '');
-    rec.el.title = tab.title + (tab.url ? '\n' + displayUrl(tab.url) : '');
-    rec.icon.textContent = tab.loading ? '◌' : '🌐';
-    rec.icon.classList.toggle('tab-spinner', !!tab.loading);
-    const titleText = tab.title || 'Nova guia';
-    if (rec.title.textContent !== titleText) rec.title.textContent = titleText;
-    tabsEl.appendChild(rec.el); // mantém a ordem; mover um nó já no lugar não recria nada
+  }
+  // Ordem na faixa: grupos (na ordem salva), cada um com suas abas, e por
+  // fim as abas sem grupo. Abas de grupo recolhido ficam ocultas.
+  const ordered = [];
+  for (const group of state.groups || []) {
+    seenGroups.add(group.id);
+    ordered.push({ kind: 'group', group });
+    for (const tab of tabsByGroup.get(group.id) || []) ordered.push({ kind: 'tab', tab, group });
+  }
+  for (const tab of ungrouped) ordered.push({ kind: 'tab', tab, group: null });
+
+  for (const item of ordered) {
+    if (item.kind === 'group') {
+      const g = item.group;
+      const rec = groupChipFor(g);
+      rec.el.style.background = g.color;
+      rec.el.dataset.color = g.color;
+      rec.arrow.textContent = g.collapsed ? '▸' : '▾';
+      if (rec.nameEl.textContent !== g.name) rec.nameEl.textContent = g.name;
+      const count = (tabsByGroup.get(g.id) || []).length;
+      rec.countEl.textContent = count > 0 ? `(${count})` : '';
+      tabsEl.appendChild(rec.el);
+    } else {
+      const tab = item.tab;
+      const rec = tabElFor(tab);
+      rec.el.className = 'tab' + (tab.id === state.activeTabId ? ' active' : '') + (item.group ? ' in-group' : '');
+      rec.el.dataset.groupId = tab.groupId || '';
+      rec.el.style.borderLeftColor = item.group ? item.group.color : '';
+      rec.el.style.display = item.group && item.group.collapsed ? 'none' : '';
+      rec.el.title = tab.title + (tab.url ? '\n' + displayUrl(tab.url) : '') + (item.group ? '\nGrupo: ' + item.group.name + ' (botão direito para opções)' : '');
+      rec.icon.textContent = tab.loading ? '◌' : '🌐';
+      rec.icon.classList.toggle('tab-spinner', !!tab.loading);
+      const titleText = tab.title || 'Nova guia';
+      if (rec.title.textContent !== titleText) rec.title.textContent = titleText;
+      tabsEl.appendChild(rec.el); // mantém a ordem; mover um nó já no lugar não recria nada
+    }
   }
   for (const [id, rec] of [...tabEls]) {
-    if (!seen.has(id)) { rec.el.remove(); tabEls.delete(id); }
+    if (!seenTabs.has(id)) { rec.el.remove(); tabEls.delete(id); }
+  }
+  for (const [id, rec] of [...groupEls]) {
+    if (!seenGroups.has(id)) { rec.el.remove(); groupEls.delete(id); }
   }
 }
+
+// Menu de contexto da aba (grupos de abas, v1.0.5).
+const tabMenuEl = $('tab-menu');
+function hideTabMenu() { tabMenuEl.classList.add('hidden'); }
+function showTabMenu(tab, x, y) {
+  tabMenuEl.innerHTML = '';
+  const addBtn = (label, fn) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', () => { hideTabMenu(); fn(); });
+    tabMenuEl.appendChild(b);
+  };
+  const addTitle = (label) => {
+    const t = document.createElement('div');
+    t.className = 'menu-title';
+    t.textContent = label;
+    tabMenuEl.appendChild(t);
+  };
+  const addSep = () => {
+    const s = document.createElement('div');
+    s.className = 'menu-sep';
+    tabMenuEl.appendChild(s);
+  };
+  addTitle('Guia');
+  addBtn('＋ Novo grupo com esta aba', () => {
+    const name = window.prompt('Nome do novo grupo:', 'Novo grupo');
+    if (name !== null) api.tabGroupCreate(name.trim() || 'Novo grupo', undefined, tab.id);
+  });
+  const groups = state.groups || [];
+  if (groups.length > 0) {
+    addSep();
+    addTitle('Mover para o grupo');
+    for (const g of groups) {
+      if (g.id === tab.groupId) continue;
+      addBtn('● ' + g.name, () => api.tabGroupMove(tab.id, g.id));
+    }
+  }
+  if (tab.groupId) {
+    const g = groups.find((x) => x.id === tab.groupId);
+    addSep();
+    addBtn('Remover do grupo' + (g ? ' "' + g.name + '"' : ''), () => api.tabGroupMove(tab.id, null));
+    addBtn('Fechar todas as abas do grupo', () => api.tabGroupCloseAll(tab.groupId));
+  }
+  tabMenuEl.classList.remove('hidden');
+  const menuW = 240;
+  const menuH = tabMenuEl.offsetHeight || 200;
+  tabMenuEl.style.left = Math.min(x, window.innerWidth - menuW - 8) + 'px';
+  tabMenuEl.style.top = Math.min(y, window.innerHeight - menuH - 8) + 'px';
+}
+document.addEventListener('click', (e) => {
+  if (!tabMenuEl.classList.contains('hidden') && !tabMenuEl.contains(e.target)) hideTabMenu();
+});
 
 // Atualiza só o contador do escudo (o evento 'tab-blocked' chega a cada
 // anúncio bloqueado — antes, cada um recriava a faixa de abas inteira).
@@ -179,6 +356,19 @@ $('btn-bookmark').addEventListener('click', async () => {
 $('btn-shield').addEventListener('click', () => api.showShieldMenu());
 $('btn-menu').addEventListener('click', () => api.showMainMenu());
 
+// Modo de leitura (v1.0.5): abre a versão só-texto da página ativa.
+$('btn-reader').addEventListener('click', () => api.readerOpen());
+// Perfis (v1.0.5): menu com os perfis, criar e gerenciar.
+$('btn-profile').addEventListener('click', () => api.showProfileMenu());
+// Soltar uma aba no espaço vazio da faixa tira ela do grupo.
+tabsEl.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+tabsEl.addEventListener('drop', (e) => {
+  if (e.target.closest('.tab, .group-chip')) return;
+  e.preventDefault();
+  const draggedId = Number(e.dataTransfer.getData('text/brisa-tab') || '0');
+  if (draggedId) api.tabGroupMove(draggedId, null);
+});
+
 addressEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') navigateCurrent();
   if (e.key === 'Escape') { addressEl.blur(); render(); }
@@ -200,6 +390,8 @@ api.onTabsUpdate((data) => {
   state.tabs = data.tabs || [];
   state.activeTabId = data.activeTabId;
   state.isPrivate = !!data.isPrivate;
+  state.groups = data.groups || [];
+  if (data.profile) state.profile = data.profile;
   render();
 });
 api.onBlocked((data) => {
@@ -214,6 +406,52 @@ api.onSettingsChanged((data) => {
   if (data && data.settings) { settings = data.settings; render(); }
 });
 api.onFocusAddress(() => addressEl.focus());
+
+// --- Barra de senha (v1.0.5) ---
+const passwordBar = $('password-bar');
+const passwordText = $('password-text');
+let pendingOffer = null;
+if (api.onPasswordOffer) {
+  api.onPasswordOffer((data) => {
+    if (!data || !data.origin) return;
+    pendingOffer = data;
+    passwordText.textContent = (data.update ? 'Atualizar a senha salva de ' : 'Salvar a senha de ')
+      + data.username + ' em ' + data.origin + '? As senhas ficam só neste PC, criptografadas.';
+    passwordBar.classList.remove('hidden');
+  });
+}
+$('password-save').addEventListener('click', async () => {
+  if (!pendingOffer) return;
+  await api.passwordsSave({ origin: pendingOffer.origin, username: pendingOffer.username, password: pendingOffer.password });
+  pendingOffer = null;
+  passwordBar.classList.add('hidden');
+});
+$('password-never').addEventListener('click', async () => {
+  if (pendingOffer) await api.passwordNever(pendingOffer.origin);
+  pendingOffer = null;
+  passwordBar.classList.add('hidden');
+});
+$('password-no').addEventListener('click', () => {
+  pendingOffer = null;
+  passwordBar.classList.add('hidden');
+});
+
+// --- Economia de bateria (v1.0.5, item 9b) ---
+// A barra de ferramentas lê o estado da bateria e avisa o processo
+// principal; o processo principal decide o modo econômico e devolve o
+// estado para a interface (reduzir animações).
+if (api.onBatterySaver) {
+  api.onBatterySaver((data) => {
+    document.body.classList.toggle('battery-saver', !!(data && data.active));
+  });
+}
+if (navigator.getBattery) {
+  navigator.getBattery().then((battery) => {
+    const report = () => { if (api.batteryReport) api.batteryReport(!battery.charging); };
+    report();
+    battery.addEventListener('chargingchange', report);
+  }).catch(() => { /* sem API de bateria */ });
+}
 
 // --- Barra de tradução ---
 const translateBar = $('translate-bar');

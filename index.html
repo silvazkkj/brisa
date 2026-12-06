@@ -37,12 +37,14 @@
         <span id="security-icon" title="Conexão segura">🔒</span>
         <input id="address" type="text" placeholder="Pesquise ou digite um endereço" spellcheck="false" autocomplete="off">
         <span id="loading-spinner" class="hidden" title="Carregando...">◌</span>
+        <button id="btn-reader" class="icon-btn hidden" title="Modo de leitura — ler só o texto do artigo">📖</button>
         <button id="btn-shield" class="icon-btn" title="Bloqueador de anúncios">🛡️ <span id="blocked-count" class="badge hidden">0</span></button>
       </div>
 
       <div class="nav-group">
         <button id="btn-bookmark" class="nav-btn" title="Adicionar aos favoritos (Ctrl+D)">☆</button>
         <button id="btn-downloads" class="nav-btn" title="Downloads">⤓</button>
+        <button id="btn-profile" class="nav-btn profile-btn" title="Perfil — trocar de perfil">👤</button>
         <button id="btn-menu" class="nav-btn" title="Menu">☰</button>
       </div>
     </div>
@@ -56,6 +58,14 @@
       <button id="translate-original" class="bar-btn hidden">Mostrar original</button>
     </div>
 
+    <!-- Barra de senha (só aparece quando um login foi enviado e pode ser salvo) -->
+    <div id="password-bar" class="hidden">
+      <span id="password-text"></span>
+      <button id="password-save" class="bar-btn primary">Salvar senha</button>
+      <button id="password-never" class="bar-btn">Nunca neste site</button>
+      <button id="password-no" class="bar-btn">Agora não</button>
+    </div>
+
     <!-- Aviso de atualização disponível -->
     <div id="update-bar" class="hidden">
       <span id="update-text"></span>
@@ -64,6 +74,9 @@
       <button id="update-later" class="bar-btn">Depois</button>
     </div>
   </div>
+
+  <!-- Menu de contexto da aba (grupos de abas, v1.0.5) -->
+  <div id="tab-menu" class="hidden"></div>
 
   <script src="theme.js"></script>
   <script src="renderer.js"></script>

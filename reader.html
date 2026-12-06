@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Modo de leitura — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Georgia, "Times New Roman", serif; background: var(--bg, #f2f3f7); color: var(--text, #1c1e26); line-height: 1.8; }
+  body.reading-dark { background: #12141a; color: #e8eaf2; }
+  body.reading-dark .toolbar { background: #1a1d27; border-color: #2c3040; }
+  body.reading-dark .toolbar button { color: #e8eaf2; border-color: #2c3040; }
+  body.reading-dark .meta { color: #9aa3b2; }
+  .toolbar {
+    position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px;
+    padding: 10px 16px; background: #fff; border-bottom: 1px solid #d8dbe6;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+  .toolbar .title { flex: 1; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toolbar button {
+    background: none; border: 1px solid #d8dbe6; border-radius: 8px; padding: 6px 12px;
+    font-size: 13px; font-family: inherit; cursor: pointer; color: #1c1e26;
+  }
+  .toolbar button:hover { background: #e8eaf1; }
+  .toolbar button.primary { background: #7c5cff; border-color: #7c5cff; color: #fff; font-weight: 600; }
+  .toolbar button.primary:hover { filter: brightness(1.1); }
+  article { max-width: 680px; margin: 0 auto; padding: 48px 24px 80px; }
+  h1 { font-size: calc(30px * var(--fs, 1)); line-height: 1.3; margin-bottom: 12px; font-family: "Segoe UI", system-ui, sans-serif; }
+  .meta { font-size: 13.5px; color: #5d6474; margin-bottom: 28px; font-family: "Segoe UI", system-ui, sans-serif; }
+  .hero { width: 100%; border-radius: 12px; margin-bottom: 28px; }
+  p { font-size: calc(18px * var(--fs, 1)); margin-bottom: 1.3em; }
+  article h2, article h3 { font-size: calc(22px * var(--fs, 1)); margin: 1.6em 0 .7em; font-family: "Segoe UI", system-ui, sans-serif; line-height: 1.4; }
+  #status { max-width: 680px; margin: 60px auto; padding: 0 24px; font-family: "Segoe UI", system-ui, sans-serif; font-size: 15px; color: #5d6474; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <button id="btn-back" title="Voltar à página original">← Voltar à página</button>
+    <span class="title">📖 Modo de leitura</span>
+    <button id="btn-smaller" title="Diminuir a fonte">A−</button>
+    <button id="btn-bigger" title="Aumentar a fonte">A+</button>
+    <button id="btn-theme" title="Alternar claro/escuro">🌙 Escuro</button>
+  </div>
+  <div id="status">Carregando o artigo...</div>
+  <article id="article" style="display:none">
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+    <img class="hero" id="hero" style="display:none" alt="">
+    <div id="body"></div>
+  </article>
+
+  <script>
+    const api = window.brisaAPI;
+    const $ = (id) => document.getElementById(id);
+    let fontScale = 1;
+    let dark = false;
+    let sourceUrl = '';
+
+    function applyPrefs() {
+      document.documentElement.style.setProperty('--fs', fontScale);
+      document.body.classList.toggle('reading-dark', dark);
+      $('btn-theme').textContent = dark ? '☀️ Claro' : '🌙 Escuro';
+    }
+
+    async function load() {
+      const id = (location.hash || '').slice(1);
+      if (!id || !api) {
+        $('status').textContent = 'Artigo não encontrado.';
+        return;
+      }
+      const res = await api.readerGet(id);
+      if (!res || !res.ok) {
+        $('status').textContent = res && res.error ? res.error : 'Não foi possível carregar o artigo.';
+        return;
+      }
+      const a = res.article;
+      sourceUrl = res.sourceUrl || a.url || '';
+      $('status').style.display = 'none';
+      $('article').style.display = '';
+      document.title = (a.title || 'Modo de leitura') + ' — Brisa';
+      $('title').textContent = a.title || 'Sem título';
+      const meta = [];
+      if (a.byline) meta.push('Por ' + a.byline);
+      if (sourceUrl) {
+        try { meta.push(new URL(sourceUrl).hostname); } catch { meta.push(sourceUrl); }
+      }
+      $('meta').textContent = meta.join(' • ');
+      if (a.image) {
+        const img = $('hero');
+        img.src = a.image;
+        img.style.display = '';
+        img.onerror = () => { img.style.display = 'none'; };
+      }
+      const body = $('body');
+      body.innerHTML = '';
+      for (const block of a.paragraphs || []) {
+        const el = document.createElement(block.type === 'h' ? 'h2' : 'p');
+        el.textContent = block.text;
+        body.appendChild(el);
+      }
+      applyPrefs();
+    }
+
+    $('btn-back').addEventListener('click', async () => {
+      if (sourceUrl && api) await api.readerBack(sourceUrl);
+    });
+    $('btn-smaller').addEventListener('click', () => { fontScale = Math.max(0.8, +(fontScale - 0.1).toFixed(2)); applyPrefs(); });
+    $('btn-bigger').addEventListener('click', () => { fontScale = Math.min(1.6, +(fontScale + 0.1).toFixed(2)); applyPrefs(); });
+    $('btn-theme').addEventListener('click', () => { dark = !dark; applyPrefs(); });
+
+    load();
+  </script>
+</body>
+</html>

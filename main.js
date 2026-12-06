@@ -11,7 +11,7 @@
  */
 'use strict';
 
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog, Menu, webContents } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog, Menu, webContents, safeStorage, powerMonitor, Tray } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -20,6 +20,13 @@ const zlib = require('node:zlib');
 const http = require('node:http');
 const { ElectronBlocker } = require('@cliqz/adblocker-electron');
 const { GoogleSync } = require('./google-sync');
+const QRCode = require('qrcode');
+const { findChromeProfiles, importChromeProfile } = require('./chrome-import');
+const { PasswordStore } = require('./passwords');
+const { TabGroupStore } = require('./tab-groups');
+const { brisaExtractArticle } = require('./reader-extract');
+const { ProfileStore, profileDataDir } = require('./profiles');
+const winOpt = require('./win-optimizations');
 let autoUpdater = null;
 try {
   ({ autoUpdater } = require('electron-updater'));
@@ -37,21 +44,53 @@ const START_TIME = Date.now();
 const userData = app.getPath('userData');
 fs.mkdirSync(userData, { recursive: true });
 
+// --- Perfis (v1.0.5) ---------------------------------------------------------
+// O perfil padrão é o que já existia: os dados atuais do usuário viram o
+// perfil padrão, sem migração. loadJson/saveJson leem/escrevem no diretório
+// de dados do perfil ATIVO (padrão = userData). Arquivos globais do app
+// (temas, estado de atualização) passam userData explicitamente.
+const profileStore = new ProfileStore(userData);
+let currentProfile = profileStore.active();
+let profileDir = profileDataDir(userData, currentProfile);
+let activeSession = null; // sessão do perfil ativo — só existe depois do app pronto (definido em app.whenReady)
+let switchingProfile = false; // true durante a troca de perfil (não sai do app)
+let passwordStore = new PasswordStore(profileDir, safeStorage);
+let tabGroupStore = new TabGroupStore(profileDir);
+let setupSessions = new Set(); // sessões com o pipeline de bloqueio aplicado
+
+function loadProfileData() {
+  settings = loadJson('settings.json', DEFAULT_SETTINGS);
+  if (!Array.isArray(settings.adblockDisabledSites)) settings.adblockDisabledSites = [];
+  if (!Array.isArray(settings.alwaysTranslate)) settings.alwaysTranslate = [];
+  if (!Array.isArray(settings.memorySaverExceptions)) settings.memorySaverExceptions = [];
+  if (!settings.sitePermissions || typeof settings.sitePermissions !== 'object') settings.sitePermissions = {};
+  if (!Array.isArray(settings.passwordNeverOrigins)) settings.passwordNeverOrigins = [];
+  bookmarks = loadJson('bookmarks.json', { items: [] });
+  if (!Array.isArray(bookmarks.items)) bookmarks.items = [];
+  historyStore = loadJson('history.json', { items: [] });
+  if (!Array.isArray(historyStore.items)) historyStore.items = [];
+  extensionStore = loadJson('extensions.json', { items: [] });
+  if (!Array.isArray(extensionStore.items)) extensionStore.items = [];
+  passwordStore = new PasswordStore(profileDir, safeStorage);
+  tabGroupStore = new TabGroupStore(profileDir);
+}
+
 // Sincronização com o Google (backup de histórico e favoritos via Google
 // Drive — NÃO é o Chrome Sync). Credenciais em google-oauth.json (ver README).
 const googleSync = new GoogleSync(userData, path.join(__dirname, 'google-oauth.json'));
 
-function loadJson(name, fallback) {
+function loadJson(name, fallback, dir) {
   try {
-    const raw = fs.readFileSync(path.join(userData, name), 'utf8');
+    const raw = fs.readFileSync(path.join(dir || profileDir, name), 'utf8');
     return { ...fallback, ...JSON.parse(raw) };
   } catch {
     return { ...fallback };
   }
 }
-function saveJson(name, data) {
+function saveJson(name, data, dir) {
   try {
-    fs.writeFileSync(path.join(userData, name), JSON.stringify(data, null, 2), 'utf8');
+    fs.mkdirSync(dir || profileDir, { recursive: true });
+    fs.writeFileSync(path.join(dir || profileDir, name), JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
     console.error('[brisa] falha ao salvar', name, err.message);
   }
@@ -82,13 +121,20 @@ const DEFAULT_SETTINGS = {
   locationEnabled: true, // acesso à localização: sites podem pedir a localização (com o prompt por site); desligado = todos os pedidos são negados
   clearDataOnExit: false, // apagar cookies e histórico ao fechar o navegador
   sitePermissions: {}, // host -> { camera, microphone, geolocation: 'allow' | 'deny' }
+  // --- v1.0.5 ---
+  weatherCity: 'Belo Horizonte', // cidade do clima da nova aba (padrão escolhido pelo usuário)
+  startupBoost: false, // inicialização rápida: abrir em segundo plano junto com o Windows (DESLIGADO por padrão)
+  batterySaver: true, // economia de bateria: na bateria, reduz animações e atividade em segundo plano
+  micaEffect: true, // efeito Mica na janela (Windows 11; sem suporte, vale o tema normal)
+  passwordNeverOrigins: [], // origens onde o usuário escolheu nunca salvar senha
+  newtabBackground: null, // fundo personalizado da nova aba: null | { type: 'color'|'image', value }
 };
 
-let settings = loadJson('settings.json', DEFAULT_SETTINGS);
-if (!Array.isArray(settings.adblockDisabledSites)) settings.adblockDisabledSites = [];
-if (!Array.isArray(settings.alwaysTranslate)) settings.alwaysTranslate = [];
-if (!Array.isArray(settings.memorySaverExceptions)) settings.memorySaverExceptions = [];
-if (!settings.sitePermissions || typeof settings.sitePermissions !== 'object') settings.sitePermissions = {};
+let settings = null;
+let bookmarks = null;
+let historyStore = null;
+let extensionStore = null;
+loadProfileData();
 // A aceleração por hardware só pode ser desligada antes do app ficar pronto;
 // por isso a leitura acontece aqui, no carregamento das configurações.
 if (settings.hardwareAcceleration === false) {
@@ -102,10 +148,6 @@ if (settings.hardwareAcceleration === false) {
 if (process.argv.includes('--smoke-test')) {
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP chromewebstore.google.com 127.0.0.1:18099, MAP clients2.google.com 127.0.0.1:18099');
 }
-let bookmarks = loadJson('bookmarks.json', { items: [] });
-if (!Array.isArray(bookmarks.items)) bookmarks.items = [];
-let historyStore = loadJson('history.json', { items: [] });
-if (!Array.isArray(historyStore.items)) historyStore.items = [];
 
 // ---------------------------------------------------------------------------
 // Loja de Extensões
@@ -114,7 +156,7 @@ if (!Array.isArray(historyStore.items)) historyStore.items = [];
 // por pasta descompactada. As extensões ficam em userData/extensions/<id> e
 // a lista é persistida em userData/extensions.json.
 // ---------------------------------------------------------------------------
-const EXTENSIONS_DIR = path.join(userData, 'extensions');
+let EXTENSIONS_DIR = path.join(profileDir, 'extensions');
 fs.mkdirSync(EXTENSIONS_DIR, { recursive: true });
 
 // Catálogo da loja — IDs confirmados na Chrome Web Store em 2026-12-05.
@@ -127,14 +169,12 @@ const EXTENSION_CATALOG = [
   { id: 'nngceckbapebfimnlniiiahkandclblbl', name: 'Bitwarden', icon: '🔐', description: 'Gerenciador de senhas gratuito e de código aberto.' },
 ];
 
-let extensionStore = loadJson('extensions.json', { items: [] });
-if (!Array.isArray(extensionStore.items)) extensionStore.items = [];
 const loadedExtensions = new Map(); // id -> objeto Extension do Electron
 
 // API de extensões do Electron 45: o namespace session.extensions substitui
 // os métodos diretos na sessão (que estão depreciados).
 function extSession(ses) {
-  const s = ses || session.defaultSession;
+  const s = ses || activeSession;
   return s.extensions || s;
 }
 
@@ -575,12 +615,12 @@ function getBuiltinThemes() {
   return builtinThemesResolved;
 }
 
-let themeStore = loadJson('themes.json', { currentThemeId: null, customThemes: [] });
+let themeStore = loadJson('themes.json', { currentThemeId: null, customThemes: [] }, userData);
 if (!Array.isArray(themeStore.customThemes)) themeStore.customThemes = [];
 if (!themeStore.currentThemeId) {
   // Migração do tema claro/escuro antigo (settings.json).
   themeStore.currentThemeId = settings.theme === 'light' ? 'claro' : 'escuro';
-  saveJson('themes.json', themeStore);
+  saveJson('themes.json', themeStore, userData);
 }
 
 // Migração única (v1.0.4): a seção "Temas da comunidade" foi removida da
@@ -601,7 +641,7 @@ if (!themeStore.communityThemesMigrated) {
     console.log('[brisa] migração de tema: tema da comunidade "' + legacy.id + '" virou tema próprio do usuário');
   }
   themeStore.communityThemesMigrated = true;
-  saveJson('themes.json', themeStore);
+  saveJson('themes.json', themeStore, userData);
 }
 
 const THEME_COLOR_KEYS = ['background', 'surface', 'surface2', 'text', 'textDim', 'accent', 'accent2', 'border', 'hover'];
@@ -674,7 +714,7 @@ function currentTheme() {
 }
 
 function saveThemeStore() {
-  saveJson('themes.json', themeStore);
+  saveJson('themes.json', themeStore, userData);
 }
 
 function setTheme(id) {
@@ -763,6 +803,9 @@ const INTERNAL_PAGES = {
   desempenho: path.join(__dirname, 'desempenho.html'),
   dangerous: path.join(__dirname, 'dangerous.html'),
   error: path.join(__dirname, 'error.html'),
+  reader: path.join(__dirname, 'reader.html'), // modo de leitura (v1.0.5)
+  qr: path.join(__dirname, 'qr.html'), // QR code da página (v1.0.5)
+  import: path.join(__dirname, 'import.html'), // importar do Chrome (v1.0.5)
 };
 
 function internalUrl(page, hash) {
@@ -1185,7 +1228,7 @@ function createWindowContext(win, ses, isPrivate) {
       }
       windows.delete(wcId);
     } catch { /* janela já destruída; a limpeza usa só ids guardados */ }
-    if (windows.size === 0 && !app.isQuiting) app.quit();
+    if (windows.size === 0 && !app.isQuiting && !switchingProfile) app.quit();
   });
   return ctx;
 }
@@ -1230,6 +1273,8 @@ function tabPublicInfo(tab) {
     canGoBack: false,
     canGoForward: false,
     adblockDisabledForSite: siteAdblockDisabled(tab.url || ''),
+    groupId: tabGroupStore.groupOfTab(tab.id),
+    readable: !!tab.readable,
   };
 }
 
@@ -1251,7 +1296,13 @@ function sendTabsUpdate(ctx) {
     } catch { /* ignore */ }
     return info;
   });
-  broadcastTo(ctx, 'tabs-updated', { tabs, activeTabId: ctx.activeTabId, isPrivate: ctx.isPrivate });
+  broadcastTo(ctx, 'tabs-updated', {
+    tabs,
+    activeTabId: ctx.activeTabId,
+    isPrivate: ctx.isPrivate,
+    groups: tabGroupStore.list(),
+    profile: { id: currentProfile.id, name: currentProfile.name, color: currentProfile.color, avatar: currentProfile.avatar },
+  });
 }
 
 function chromeBarHeight(ctx) {
@@ -1276,6 +1327,7 @@ function attachViewEvents(ctx, tab) {
   const wc = tab.view.webContents;
   wc.on('did-navigate', (_e, url) => {
     tab.url = url;
+    tab.readable = false; // modo de leitura: detectado de novo no fim do carregamento
     tab.lastActiveAt = Date.now();
     blockedCounts.set(tab.id, 0);
     stopTranslatePolling(tab);
@@ -1288,7 +1340,7 @@ function attachViewEvents(ctx, tab) {
     maybeApplyGeoOverrideOnNavigate(wc, url);
     sendTabsUpdate(ctx);
   });
-  wc.on('did-finish-load', () => { detectPageLanguage(ctx, tab); });
+  wc.on('did-finish-load', () => { detectPageLanguage(ctx, tab); detectReader(ctx, tab); });
   wc.on('dom-ready', () => {
     if (!settings.fingerprintProtection) return;
     const url = tab.url || wc.getURL();
@@ -1410,8 +1462,10 @@ function getActiveTab(ctx) {
 
 function addToHistory(title, url) {
   if (!url || !/^https?:\/\//.test(url)) return;
+  const existing = historyStore.items.find((h) => h.url === url);
+  const visits = (existing && typeof existing.visits === 'number' ? existing.visits : 0) + 1;
   historyStore.items = historyStore.items.filter((h) => h.url !== url);
-  historyStore.items.unshift({ title: title || url, url, visitedAt: new Date().toISOString() });
+  historyStore.items.unshift({ title: title || url, url, visitedAt: new Date().toISOString(), visits });
   if (historyStore.items.length > 500) historyStore.items.length = 500;
   saveJson('history.json', historyStore);
   scheduleGoogleUpload();
@@ -1602,7 +1656,7 @@ async function translateRaw(text, from, to) {
   try {
     const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl='
       + encodeURIComponent(from) + '&tl=' + encodeURIComponent(to) + '&dt=t&q=' + encodeURIComponent(text);
-    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
     if (res.ok) {
       const data = await res.json();
       const out = (data[0] || []).map((seg) => seg[0]).join('');
@@ -1612,7 +1666,7 @@ async function translateRaw(text, from, to) {
   try {
     const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text)
       + '&langpair=' + encodeURIComponent(from + '|' + to);
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (res.ok) {
       const data = await res.json();
       const out = data && data.responseData && data.responseData.translatedText;
@@ -1778,8 +1832,8 @@ function compareVersions(a, b) {
   }
   return 0;
 }
-function loadUpdateState() { return loadJson('update-check.json', {}); }
-function saveUpdateState(state) { saveJson('update-check.json', state); }
+function loadUpdateState() { return loadJson('update-check.json', {}, userData); }
+function saveUpdateState(state) { saveJson('update-check.json', state, userData); }
 function shouldShowUpdateBanner(version) {
   const state = loadUpdateState();
   if (state.lastNotifiedVersion === version && state.lastNotifiedAt) {
@@ -1836,6 +1890,7 @@ async function checkForUpdates({ manual = false } = {}) {
   try {
     const res = await fetch(UPDATE_API_URL, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Brisa' },
+      signal: AbortSignal.timeout(15000),
     });
     if (res.status === 404) return { ok: false, reason: 'no-releases' };
     if (!res.ok) return { ok: false, reason: 'http-' + res.status };
@@ -1935,7 +1990,9 @@ function makeTabView(ctx, tab) {
       nodeIntegration: false,
       sandbox: false,
       webviewTag: false,
-      partition: ctx.isPrivate ? ctx.sessionPartition : undefined,
+      // Partição da janela: janela privada usa a própria partição efêmera;
+      // a janela principal usa a partição do perfil ativo (vazio = padrão).
+      partition: ctx.sessionPartition || undefined,
     },
   });
   tab.view = view;
@@ -2338,16 +2395,283 @@ function toggleAdblockSite(ctx, url) {
   return { ok: true, disabled: idx < 0 };
 }
 
+// ===========================================================================
+// v1.0.5 — Modo de leitura, grupos de abas, perfis, importação do Chrome,
+// QR code, captura de tela e otimizações do Windows.
+// ===========================================================================
+
+// --- Modo de leitura (item 2) ------------------------------------------------
+// Detecta se a aba ativa parece um artigo/notícia (extração leve estilo
+// Readability, em reader-extract.js) e marca a aba para o botão 📖 aparecer
+// na barra de endereço.
+async function detectReader(ctx, tab) {
+  if (!tab || !tab.view || tab.suspended) return;
+  try {
+    const url = tab.view.webContents.getURL();
+    // file:// também vale: um artigo HTML salvo no PC é artigo do mesmo jeito.
+    // Usa isAppInternalUrl (só as páginas do próprio app) e não isInternalUrl,
+    // que trata QUALQUER file:// como página interna e mataria o botão 📖.
+    if (!/^(https?|file):\/\//.test(url) || isAppInternalUrl(url)) { tab.readable = false; return; }
+    const res = await tab.view.webContents.executeJavaScript('(' + brisaExtractArticle.toString() + ')()');
+    const was = !!tab.readable;
+    tab.readable = !!(res && res.readable);
+    if (was !== tab.readable) sendTabsUpdate(ctx);
+  } catch { tab.readable = false; }
+}
+
+// Artigos extraídos aguardando a página do leitor: id -> { article, sourceUrl }.
+const readerArticles = new Map();
+function openReaderForTab(ctx, tab) {
+  if (!tab || !tab.view || tab.suspended) return { ok: false, error: 'Aba sem conteúdo.' };
+  return tab.view.webContents.executeJavaScript('(' + brisaExtractArticle.toString() + ')()')
+    .then((article) => {
+      if (!article || !article.readable) return { ok: false, error: 'Esta página não parece um artigo.' };
+      const id = 'leitura-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      readerArticles.set(id, { article, sourceUrl: tab.url || article.url });
+      if (readerArticles.size > 20) {
+        const first = readerArticles.keys().next().value;
+        readerArticles.delete(first);
+      }
+      createTab(ctx, internalUrl('reader') + '#' + id);
+      return { ok: true, id };
+    })
+    .catch((err) => ({ ok: false, error: String(err.message || err) }));
+}
+
+// --- Grupos de abas (item 3) -------------------------------------------------
+function syncTabGroupsFromCtx(ctx) {
+  if (!ctx || ctx.isPrivate) return;
+  tabGroupStore.syncFromTabs(ctx.tabs.map((t) => ({ id: t.id, url: t.url || '' })));
+}
+
+function restoreTabGroups(ctx) {
+  if (!ctx || ctx.isPrivate) return 0;
+  let created = 0;
+  for (const group of tabGroupStore.list()) {
+    if (!group.urls || group.urls.length === 0) continue;
+    for (const url of group.urls) {
+      const tab = createTab(ctx, url, false);
+      tabGroupStore.moveTab(tab.id, group.id);
+      created++;
+    }
+  }
+  if (created > 0) {
+    tabGroupStore.syncFromTabs(ctx.tabs.map((t) => ({ id: t.id, url: t.url || '' })));
+    sendTabsUpdate(ctx);
+  }
+  return created;
+}
+
+function closeGroupTabs(ctx, groupId) {
+  const group = tabGroupStore.get(groupId);
+  if (!group) return { ok: false, error: 'Grupo não encontrado.' };
+  const ids = [...group.tabIds];
+  for (const id of ids) closeTab(ctx, id);
+  tabGroupStore.remove(groupId);
+  syncTabGroupsFromCtx(ctx);
+  sendTabsUpdate(ctx);
+  return { ok: true, closed: ids.length };
+}
+
+// --- Perfis (item 5) ---------------------------------------------------------
+function profileSessionFor(profile) {
+  if (!profile || !profile.partition) return session.defaultSession;
+  return session.fromPartition(profile.partition, { cache: true });
+}
+
+async function unloadExtensionsFromSession(ses) {
+  try {
+    for (const ext of extSession(ses).getAllExtensions()) {
+      try { extSession(ses).removeExtension(ext.id); } catch { /* ignora */ }
+    }
+  } catch { /* ignora */ }
+  loadedExtensions.clear();
+}
+
+async function switchProfile(id) {
+  const target = profileStore.get(id);
+  if (!target) return { ok: false, error: 'Perfil não encontrado.' };
+  if (target.id === currentProfile.id) return { ok: true, profile: { ...target } };
+  switchingProfile = true;
+  try {
+    // Descarrega as extensões do perfil atual antes de trocar de sessão.
+    await unloadExtensionsFromSession(activeSession);
+    // Fecha todas as janelas (o 'closed' não encerra o app enquanto
+    // switchingProfile estiver ligado).
+    for (const win of BrowserWindow.getAllWindows()) {
+      try { win.close(); } catch { /* ignora */ }
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    profileStore.setActive(target.id);
+    currentProfile = target;
+    profileDir = profileDataDir(userData, currentProfile);
+    EXTENSIONS_DIR = path.join(profileDir, 'extensions');
+    fs.mkdirSync(EXTENSIONS_DIR, { recursive: true });
+    loadProfileData();
+    activeSession = profileSessionFor(currentProfile);
+    if (!setupSessions.has(activeSession)) {
+      setupSessionBlocking(activeSession);
+      setupSessions.add(activeSession);
+    }
+    const win = createMainWindow();
+    restoreTabGroups(windows.get(win.webContents.id));
+    setTimeout(() => { loadInstalledExtensions().catch(() => {}); }, 800);
+    return { ok: true, profile: { ...target } };
+  } finally {
+    switchingProfile = false;
+  }
+}
+
+// --- Importação do Chrome (item 1) -------------------------------------------
+// Nunca apaga nem altera nada do Chrome: favoritos são lidos do JSON,
+// o histórico é lido de uma CÓPIA temporária do SQLite e as senhas são
+// descriptografadas em memória. O resultado diz quantas senhas vieram e
+// quantas não foi possível trazer.
+async function runChromeImport(profileDirPath) {
+  const result = importChromeProfile(profileDirPath, { safeStorage });
+  let bookmarksAdded = 0;
+  for (const b of result.bookmarks) {
+    if (!bookmarks.items.some((x) => x.url === b.url)) {
+      bookmarks.items.unshift({ title: b.title, url: b.url, addedAt: b.addedAt, importedFrom: 'chrome' });
+      bookmarksAdded++;
+    }
+  }
+  if (bookmarksAdded > 0) {
+    saveJson('bookmarks.json', bookmarks);
+    broadcast('bookmarks-updated', bookmarks.items);
+  }
+  let historyAdded = 0;
+  for (const h of result.history) {
+    if (!historyStore.items.some((x) => x.url === h.url)) {
+      historyStore.items.unshift({ title: h.title, url: h.url, visitedAt: h.visitedAt, visits: 1, importedFrom: 'chrome' });
+      historyAdded++;
+    }
+  }
+  if (historyAdded > 0) {
+    if (historyStore.items.length > 500) historyStore.items.length = 500;
+    saveJson('history.json', historyStore);
+  }
+  let passwordsAdded = 0;
+  for (const login of result.logins) {
+    const saved = passwordStore.upsert({ origin: login.origin, username: login.username, password: login.password, source: 'chrome' });
+    if (saved.ok) passwordsAdded++;
+  }
+  scheduleGoogleUpload();
+  return {
+    ok: true,
+    bookmarksFound: result.bookmarks.length,
+    bookmarksAdded,
+    historyFound: result.history.length,
+    historyAdded,
+    passwordsFound: result.passwordsImported + result.passwordsFailed,
+    passwordsImported: result.passwordsImported,
+    passwordsAdded,
+    passwordsFailed: result.passwordsFailed,
+    passwordReason: result.passwordReason,
+    errors: result.errors,
+  };
+}
+
+// --- QR code (item 6) --------------------------------------------------------
+// Geração 100% local (biblioteca qrcode, sem enviar a URL a nenhum servidor).
+async function generateQrDataUrl(url) {
+  const target = String(url || '').trim();
+  if (!/^https?:\/\//.test(target)) return { ok: false, error: 'Só é possível criar um QR code de um endereço web (http/https).' };
+  try {
+    const dataUrl = await QRCode.toDataURL(target, { width: 512, margin: 2, errorCorrectionLevel: 'M' });
+    return { ok: true, url: target, dataUrl };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
+}
+
+// --- Captura de tela (item 7) ------------------------------------------------
+async function capturePageScreenshot(ctx, mode) {
+  const tab = getActiveTab(ctx);
+  if (!tab || !tab.view || tab.suspended) return { ok: false, error: 'Nenhuma página ativa para capturar.' };
+  const wc = tab.view.webContents;
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+  const fileName = 'Brisa-captura-' + stamp + '.png';
+  const downloadsDir = app.getPath('downloads');
+  let savePath = path.join(downloadsDir, fileName);
+  let n = 1;
+  while (fs.existsSync(savePath)) {
+    savePath = path.join(downloadsDir, 'Brisa-captura-' + stamp + '-' + (n++) + '.png');
+  }
+  try {
+    let png;
+    if (mode === 'full') {
+      // Página inteira: captura via protocolo DevTools (além da viewport).
+      await wc.debugger.attach('1.3');
+      try {
+        const res = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+        png = Buffer.from(res.data, 'base64');
+      } finally {
+        try { wc.debugger.detach(); } catch { /* ignora */ }
+      }
+    } else {
+      const image = await wc.capturePage();
+      png = image.toPNG();
+    }
+    fs.mkdirSync(downloadsDir, { recursive: true });
+    fs.writeFileSync(savePath, png);
+    return { ok: true, fileName: path.basename(savePath), savePath, mode: mode === 'full' ? 'full' : 'visible' };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
+}
+
+// --- Economia de bateria (item 9b) -------------------------------------------
+let batteryOnBattery = false; // desconhecido no início = assume na tomada
+let batterySaverActive = false;
+let lastMemorySweepAt = 0;
+let lastUpdateCheckAt = 0;
+
+function applyBatterySaver() {
+  const active = winOpt.batterySaverActive(settings, batteryOnBattery);
+  if (active !== batterySaverActive) {
+    batterySaverActive = active;
+    broadcast('battery-saver', { active, onBattery: batteryOnBattery });
+    console.log('[brisa] economia de bateria ' + (active ? 'ativada (na bateria)' : 'desativada'));
+  }
+  return batterySaverActive;
+}
+
+function setupBatteryListeners() {
+  try {
+    powerMonitor.on('on-battery', () => { batteryOnBattery = true; applyBatterySaver(); });
+    powerMonitor.on('on-ac', () => { batteryOnBattery = false; applyBatterySaver(); });
+  } catch { /* sem powerMonitor neste sistema */ }
+}
+
+// --- Inicialização rápida e tarefa de atualização (itens 9a e 9d) -------------
+async function syncWindowsFeatures() {
+  if (process.platform !== 'win32') return { startupBoost: { ok: false, reason: 'not-windows' }, updateTask: { ok: false, reason: 'not-windows' } };
+  const exePath = process.execPath;
+  const startupBoost = await winOpt.setStartupBoost(settings.startupBoost === true, exePath);
+  const updateTask = await winOpt.setUpdateTask(settings.autoUpdate !== false, exePath);
+  if (!startupBoost.ok) console.log('[brisa] inicialização rápida não aplicada:', startupBoost.reason);
+  if (!updateTask.ok) console.log('[brisa] tarefa de atualização não aplicada:', updateTask.reason);
+  return { startupBoost, updateTask };
+}
+
 // ---------------------------------------------------------------------------
 // Criação das janelas
 // ---------------------------------------------------------------------------
 function createMainWindow() {
-  const ses = session.defaultSession;
+  const ses = activeSession;
+  // Inicialização rápida (v1.0.5, item 9a): com --startup-boost o app abre
+  // em segundo plano (janela oculta + ícone na bandeja) e fica pronto para
+  // abrir instantaneamente quando o usuário clicar.
+  const startupBoost = process.argv.includes('--startup-boost');
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 760,
     minHeight: 520,
+    show: !startupBoost,
     backgroundColor: '#ffffff', // janela clara por padrão, como o Chrome (antes de o tema carregar)
     title: 'Brisa',
     // Janela sem frame: os botões minimizar/maximizar/fechar são botões
@@ -2356,6 +2680,10 @@ function createMainWindow() {
     // de abas é a área para arrastar a janela (ver #tabstrip em styles.css).
     frame: false,
     autoHideMenuBar: true, // barra de menu (File/Edit/View) oculta; aparece só com Alt
+    // Efeito Mica (v1.0.5, item 9e): fundo translúcido estilo Windows 11
+    // quando disponível; o Electron ignora sozinho em sistemas sem suporte
+    // (o fallback é o tema normal do Brisa).
+    ...(process.platform === 'win32' && settings.micaEffect !== false ? { backgroundMaterial: 'mica' } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -2364,6 +2692,10 @@ function createMainWindow() {
     },
   });
   const ctx = createWindowContext(win, ses, false);
+  // Perfis (v1.0.5): a partição da sessão do perfil ativo — o perfil
+  // padrão usa a sessão padrão (partição vazia); os demais usam
+  // "persist:brisa-<id>", com cookies e dados separados.
+  if (currentProfile.partition) ctx.sessionPartition = currentProfile.partition;
   win.once('ready-to-show', () => {
     console.log('[brisa] janela pronta em ' + (Date.now() - START_TIME) + ' ms');
   });
@@ -2371,7 +2703,30 @@ function createMainWindow() {
   win.on('resize', () => layoutViews(ctx));
   // Primeira execução: tela de boas-vindas (pergunta o nome, opcional).
   createTab(ctx, settings.welcomeSeen ? internalUrl('newtab') : internalUrl('welcome'));
+  if (startupBoost) {
+    win.minimize();
+    setupBoostTray(win);
+  }
   return win;
+}
+
+// Ícone na bandeja do sistema para a inicialização rápida: o Brisa fica
+// pronto em segundo plano; um clique abre a janela.
+let boostTray = null;
+function setupBoostTray(win) {
+  if (boostTray) return;
+  try {
+    boostTray = new Tray(path.join(__dirname, 'assets', 'icon.ico'));
+    boostTray.setToolTip('Brisa — clique para abrir');
+    boostTray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Abrir o Brisa', click: () => { if (!win.isDestroyed()) { win.show(); win.focus(); } } },
+      { type: 'separator' },
+      { label: 'Sair do Brisa', click: () => app.quit() },
+    ]));
+    boostTray.on('click', () => { if (!win.isDestroyed()) { win.show(); win.focus(); } });
+  } catch (err) {
+    console.log('[brisa] bandeja indisponível:', err.message);
+  }
 }
 
 function createPrivateWindow() {
@@ -2420,6 +2775,13 @@ function buildMainMenuTemplate(ctx) {
     { label: '🧩 Loja de Extensões', click: () => createTab(ctx, internalUrl('extensions')) },
     { label: '🎨 Loja de Temas', click: () => createTab(ctx, internalUrl('themes')) },
     { label: '⚡ Desempenho', click: () => createTab(ctx, internalUrl('desempenho')) },
+    { type: 'separator' },
+    { label: '📖 Modo de leitura', click: async () => { const t = getActiveTab(ctx); if (t) { const r = await openReaderForTab(ctx, t); if (!r.ok) dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Modo de leitura', message: r.error || 'Não foi possível abrir o modo de leitura.' }); } } },
+    { label: '📱 Criar QR code desta página', click: () => { const t = getActiveTab(ctx); const url = t && t.url ? t.url : ''; createTab(ctx, internalUrl('qr') + '#' + encodeURIComponent(url)); } },
+    { label: '📷 Capturar página visível', click: async () => { const r = await capturePageScreenshot(ctx, 'visible'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
+    { label: '📷 Capturar página inteira', click: async () => { const r = await capturePageScreenshot(ctx, 'full'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura da página inteira salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
+    { type: 'separator' },
+    { label: '📥 Importar do Chrome...', click: () => createTab(ctx, internalUrl('import')) },
     { type: 'separator' },
     { label: 'Configurações', click: () => createTab(ctx, internalUrl('settings')) },
     {
@@ -2551,6 +2913,11 @@ function registerIpc() {
     if ('dohEnabled' in partial || 'dohProvider' in partial) applyDohSettings();
     // Localização desligada: remove as sobrescritas CDP de todas as abas (v1.0.4).
     if ('locationEnabled' in partial && partial.locationEnabled === false) clearAllGeoOverrides();
+    // Economia de bateria (v1.0.5): reavalia o modo econômico na hora.
+    if ('batterySaver' in partial) applyBatterySaver();
+    // Inicialização rápida / tarefa de atualização (v1.0.5): sincroniza
+    // o registro e a tarefa agendada do Windows quando a opção muda.
+    if ('startupBoost' in partial || 'autoUpdate' in partial) syncWindowsFeatures().catch(() => {});
     saveJson('settings.json', settings);
     broadcast('settings-changed', { settings });
     for (const ctx of windows.values()) sendTabsUpdate(ctx);
@@ -2983,20 +3350,259 @@ function registerIpc() {
     Menu.buildFromTemplate(template).popup({ window: ctx.win });
     return { ok: true };
   }));
+
+  // --- v1.0.5: Modo de leitura ---
+  ipcMain.handle('reader-open', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab) return { ok: false, error: 'Nenhuma aba ativa.' };
+    return openReaderForTab(ctx, tab);
+  }));
+  ipcMain.handle('reader-get', async (_e, id) => {
+    const rec = readerArticles.get(String(id || ''));
+    if (!rec) return { ok: false, error: 'Artigo não encontrado (a página pode ter sido fechada).' };
+    return { ok: true, article: rec.article, sourceUrl: rec.sourceUrl };
+  });
+  ipcMain.handle('reader-back', withCtx(async (ctx, sourceUrl) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !sourceUrl) return { ok: false };
+    await tab.view.webContents.loadURL(String(sourceUrl)).catch(() => {});
+    return { ok: true };
+  }));
+
+  // --- v1.0.5: Grupos de abas ---
+  ipcMain.handle('tab-groups-list', async () => ({ ok: true, groups: tabGroupStore.list() }));
+  ipcMain.handle('tab-group-create', withCtx(async (ctx, name, color, tabId) => {
+    const group = tabGroupStore.create(name, color);
+    if (typeof tabId === 'number') tabGroupStore.moveTab(tabId, group.id);
+    syncTabGroupsFromCtx(ctx);
+    sendTabsUpdate(ctx);
+    return { ok: true, group };
+  }));
+  ipcMain.handle('tab-group-rename', withCtx(async (ctx, id, name) => {
+    const group = tabGroupStore.rename(id, name);
+    sendTabsUpdate(ctx);
+    return { ok: true, group };
+  }));
+  ipcMain.handle('tab-group-color', withCtx(async (ctx, id, color) => {
+    const group = tabGroupStore.setColor(id, color);
+    sendTabsUpdate(ctx);
+    return { ok: true, group };
+  }));
+  ipcMain.handle('tab-group-toggle', withCtx(async (ctx, id) => {
+    const group = tabGroupStore.toggleCollapse(id);
+    sendTabsUpdate(ctx);
+    return { ok: true, group };
+  }));
+  ipcMain.handle('tab-group-move', withCtx(async (ctx, tabId, groupId) => {
+    tabGroupStore.moveTab(tabId, groupId || null);
+    syncTabGroupsFromCtx(ctx);
+    sendTabsUpdate(ctx);
+    return { ok: true };
+  }));
+  ipcMain.handle('tab-group-close-all', withCtx(async (ctx, groupId) => closeGroupTabs(ctx, groupId)));
+  ipcMain.handle('tab-group-delete', withCtx(async (ctx, groupId) => {
+    tabGroupStore.remove(groupId);
+    sendTabsUpdate(ctx);
+    return { ok: true };
+  }));
+
+  // --- v1.0.5: Importação do Chrome ---
+  ipcMain.handle('import-detect-chrome', async () => {
+    try {
+      const found = findChromeProfiles();
+      return { ok: true, root: found.root, profiles: found.profiles };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+  ipcMain.handle('import-run-chrome', async (_e, profileDirPath) => {
+    try {
+      if (!profileDirPath || typeof profileDirPath !== 'string') return { ok: false, error: 'Perfil não informado.' };
+      return await runChromeImport(profileDirPath);
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+
+  // --- v1.0.5: Gerenciador de senhas ---
+  ipcMain.handle('passwords-list', async () => ({ ok: true, logins: passwordStore.listPublic(), method: passwordStore.method }));
+  ipcMain.handle('passwords-reveal', async (_e, id) => {
+    const found = passwordStore.list().find((l) => l.id === id);
+    return found ? { ok: true, password: found.password } : { ok: false, error: 'Login não encontrado.' };
+  });
+  ipcMain.handle('passwords-save', async (_e, { origin, username, password }) => passwordStore.upsert({ origin, username, password }));
+  ipcMain.handle('passwords-update', async (_e, id, patch) => passwordStore.update(id, patch || {}));
+  ipcMain.handle('passwords-delete', async (_e, id) => passwordStore.remove(id));
+  ipcMain.handle('passwords-get-for-origin', async (_e, origin) => {
+    const found = passwordStore.findForOrigin(origin);
+    return { ok: true, login: found ? { origin: found.origin, username: found.username, password: found.password } : null };
+  });
+  // Oferta de salvar senha (vem do preload, que detecta o envio do
+  // formulário de login na página). Mostra a barra na janela de origem.
+  ipcMain.handle('password-offer', async (event, { origin, username, password }) => {
+    try {
+      if (!origin || !username || !password) return { ok: false };
+      if ((settings.passwordNeverOrigins || []).includes(origin)) return { ok: false, never: true };
+      const existing = passwordStore.findForOrigin(origin);
+      if (existing && existing.username === username && existing.password === password) return { ok: false, exists: true };
+      const ctx = getCtxFromSender(event.sender);
+      if (ctx) broadcastTo(ctx, 'password-offer', { origin, username, password, update: !!existing });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+  ipcMain.handle('password-never', async (_e, origin) => {
+    if (!origin) return { ok: false };
+    if (!Array.isArray(settings.passwordNeverOrigins)) settings.passwordNeverOrigins = [];
+    if (!settings.passwordNeverOrigins.includes(origin)) {
+      settings.passwordNeverOrigins.push(origin);
+      saveJson('settings.json', settings);
+    }
+    return { ok: true };
+  });
+
+  // --- v1.0.5: Perfis ---
+  ipcMain.handle('profiles-list', async () => ({ ok: true, profiles: profileStore.list(), activeId: profileStore.activeId }));
+  ipcMain.handle('profiles-create', async (_e, { name, color, avatar }) => {
+    const profile = profileStore.create(name, color, avatar);
+    return { ok: true, profile };
+  });
+  ipcMain.handle('profiles-update', async (_e, id, patch) => {
+    const profile = profileStore.update(id, patch || {});
+    return profile ? { ok: true, profile } : { ok: false, error: 'Perfil não encontrado.' };
+  });
+  ipcMain.handle('profiles-delete', async (_e, id) => profileStore.remove(id));
+  ipcMain.handle('profiles-switch', async (_e, id) => {
+    try { return await switchProfile(id); }
+    catch (err) { return { ok: false, error: String(err.message || err) }; }
+  });
+  ipcMain.handle('show-profile-menu', withCtx(async (ctx) => {
+    const template = profileStore.list().map((p) => ({
+      label: (p.id === currentProfile.id ? '● ' : '○ ') + p.avatar + ' ' + p.name,
+      click: async () => { if (p.id !== currentProfile.id) await switchProfile(p.id); },
+    }));
+    template.push(
+      { type: 'separator' },
+      { label: '＋ Novo perfil...', click: () => createTab(ctx, internalUrl('settings', 'perfis')) },
+      { label: 'Gerenciar perfis', click: () => createTab(ctx, internalUrl('settings', 'perfis')) },
+    );
+    Menu.buildFromTemplate(template).popup({ window: ctx.win });
+    return { ok: true };
+  }));
+
+  // --- v1.0.5: QR code e captura de tela ---
+  ipcMain.handle('qr-generate', async (_e, url) => generateQrDataUrl(url));
+  ipcMain.handle('qr-open-page', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    const url = tab && tab.url ? tab.url : '';
+    createTab(ctx, internalUrl('qr') + '#' + encodeURIComponent(url));
+    return { ok: true };
+  }));
+  ipcMain.handle('capture-visible', withCtx(async (ctx) => capturePageScreenshot(ctx, 'visible')));
+  ipcMain.handle('capture-full', withCtx(async (ctx) => capturePageScreenshot(ctx, 'full')));
+
+  // --- v1.0.5: Atalhos da nova aba (item 8) ---
+  ipcMain.handle('shortcuts-get', async () => {
+    const pinned = loadJson('shortcuts.json', { pinned: [], hidden: [] });
+    const top = [...historyStore.items]
+      .filter((h) => /^https?:\/\//.test(h.url) && !(pinned.hidden || []).includes(h.url))
+      .sort((a, b) => (b.visits || 1) - (a.visits || 1))
+      .slice(0, 8)
+      .map((h) => ({ title: h.title, url: h.url, visits: h.visits || 1 }));
+    return { ok: true, pinned: pinned.pinned || [], top };
+  });
+  ipcMain.handle('shortcuts-add', async (_e, { title, url }) => {
+    const clean = String(url || '').trim();
+    if (!/^https?:\/\//.test(clean)) return { ok: false, error: 'Informe um endereço válido (começando com https://).' };
+    const data = loadJson('shortcuts.json', { pinned: [], hidden: [] });
+    if (!Array.isArray(data.pinned)) data.pinned = [];
+    if (!data.pinned.some((p) => p.url === clean)) {
+      data.pinned.push({ title: String(title || clean).trim().slice(0, 40) || clean, url: clean });
+    }
+    saveJson('shortcuts.json', data);
+    return { ok: true };
+  });
+  ipcMain.handle('shortcuts-remove', async (_e, url) => {
+    const data = loadJson('shortcuts.json', { pinned: [], hidden: [] });
+    if (!Array.isArray(data.pinned)) data.pinned = [];
+    if (!Array.isArray(data.hidden)) data.hidden = [];
+    const before = data.pinned.length;
+    data.pinned = data.pinned.filter((p) => p.url !== url);
+    if (data.pinned.length === before && !data.hidden.includes(url)) data.hidden.push(url);
+    saveJson('shortcuts.json', data);
+    return { ok: true };
+  });
+
+  // --- v1.0.5: Otimizações do Windows (item 9) ---
+  ipcMain.handle('battery-status', async () => ({
+    ok: true,
+    onBattery: batteryOnBattery,
+    saverActive: batterySaverActive,
+    enabled: settings.batterySaver !== false,
+  }));
+  ipcMain.handle('battery-report', async (_e, onBattery) => {
+    batteryOnBattery = !!onBattery;
+    applyBatterySaver();
+    return { ok: true, saverActive: batterySaverActive };
+  });
+  ipcMain.handle('windows-features-status', async () => {
+    const boost = await winOpt.getStartupBoost();
+    const task = await winOpt.getUpdateTask();
+    return {
+      ok: true,
+      platform: process.platform,
+      startupBoost: settings.startupBoost === true,
+      startupBoostRegistered: !!boost.enabled,
+      updateTaskExists: !!task.exists,
+      autoUpdate: settings.autoUpdate !== false,
+      mica: process.platform === 'win32' && settings.micaEffect !== false,
+    };
+  });
+  ipcMain.handle('windows-features-sync', async () => {
+    try { return { ok: true, ...(await syncWindowsFeatures()) }; }
+    catch (err) { return { ok: false, error: String(err.message || err) }; }
+  });
 }
 
 // ---------------------------------------------------------------------------
 // Inicialização
 // ---------------------------------------------------------------------------
 app.whenReady().then(async () => {
+  // Modo de atualização em segundo plano (v1.0.5, item 9d): a tarefa
+  // agendada do Windows roda "Brisa.exe --check-update" com o navegador
+  // fechado. Sem janela: verifica a atualização e sai.
+  if (process.argv.includes('--check-update')) {
+    try {
+      if (settings.autoUpdate !== false) {
+        await checkForUpdates({ manual: true }).catch(() => ({}));
+        await maybeAutoUpdate().catch(() => ({}));
+      }
+      console.log('[brisa] verificação de atualização em segundo plano concluída');
+    } catch (err) {
+      console.log('[brisa] verificação em segundo plano falhou:', err.message);
+    }
+    setTimeout(() => app.quit(), 500);
+    return;
+  }
   // Fluidez (v1.0.2): a janela aparece primeiro. O bloqueador carrega em
   // segundo plano (as requisições passam livres até ele estar pronto — o
   // pipeline já protege quando !blocker) e o resto do trabalho pesado é
   // adiado para depois da primeira pintura, para a inicialização não travar.
   initBlocker().catch((err) => console.error('[brisa] initBlocker:', err.message));
-  setupSessionBlocking(session.defaultSession);
+  // Sessão do perfil ativo (v1.0.5): o perfil padrão usa a sessão padrão;
+  // os demais usam a partição persistente do perfil.
+  activeSession = profileSessionFor(currentProfile);
+  setupSessionBlocking(activeSession);
+  setupSessions.add(activeSession);
+  setupBatteryListeners();
   registerIpc();
-  createMainWindow();
+  const mainWin = createMainWindow();
+  // Grupos de abas (v1.0.5): recria as abas dos grupos salvos.
+  setTimeout(() => {
+    const ctx = windows.get(mainWin.webContents.id);
+    if (ctx) restoreTabGroups(ctx);
+  }, 1200);
   loadMaliciousList();
   setTimeout(() => { updateMaliciousList().catch(() => {}); }, 8000);
   setInterval(updateMaliciousList, 24 * 60 * 60 * 1000);
@@ -3008,9 +3614,24 @@ app.whenReady().then(async () => {
   // Verificação de atualizações ao abrir (com atraso, para não atrasar a
   // janela) e a cada 6 horas. Sem internet não há aviso; o mesmo aviso não
   // aparece mais de uma vez por dia para a mesma versão.
-  setInterval(() => { for (const ctx of windows.values()) runMemorySaverSweep(ctx); }, 60 * 1000);
+  // Economia de bateria (v1.0.5, item 9b): na bateria, a varredura de
+  // memória e a verificação de atualização ficam mais espaçadas.
+  setInterval(() => {
+    const now = Date.now();
+    if (batterySaverActive && now - lastMemorySweepAt < 5 * 60 * 1000) return;
+    lastMemorySweepAt = now;
+    for (const ctx of windows.values()) runMemorySaverSweep(ctx);
+  }, 60 * 1000);
   setTimeout(() => { checkForUpdates().catch(() => {}); maybeAutoUpdate(); }, 30000);
-  setInterval(() => { checkForUpdates().catch(() => {}); maybeAutoUpdate(); }, 6 * 60 * 60 * 1000);
+  setInterval(() => {
+    const now = Date.now();
+    if (batterySaverActive && now - lastUpdateCheckAt < 12 * 60 * 60 * 1000) return;
+    lastUpdateCheckAt = now;
+    checkForUpdates().catch(() => {}); maybeAutoUpdate();
+  }, 6 * 60 * 60 * 1000);
+  // Recursos do Windows (v1.0.5, itens 9a/9d): registra a inicialização
+  // rápida e a tarefa de atualização conforme as configurações.
+  setTimeout(() => { syncWindowsFeatures().catch(() => {}); }, 5000);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
@@ -3106,22 +3727,34 @@ app.whenReady().then(async () => {
         const infoLight = await btnInfo();
         const lightOk = checkVisible(infoLight, 'claro');
         // Minimizar pelo botão: a janela minimiza e volta com restore().
+        // Sem gerenciador de janelas (Xvfb puro da VM), minimize/maximize
+        // são no-ops no SO — por isso o teste espiona a CHAMADA ao método
+        // da janela (prova o caminho botão -> IPC -> win.minimize()), e
+        // aceita o estado real quando ele muda (num PC com Windows, muda).
+        let minimizeCalled = false, maximizeCalled = false, unmaximizeCalled = false;
+        const origMin = winC.minimize.bind(winC);
+        const origMax = winC.maximize.bind(winC);
+        const origUnmax = winC.unmaximize.bind(winC);
+        winC.minimize = () => { minimizeCalled = true; return origMin(); };
+        winC.maximize = () => { maximizeCalled = true; return origMax(); };
+        winC.unmaximize = () => { unmaximizeCalled = true; return origUnmax(); };
         await winC.webContents.executeJavaScript("document.getElementById('btn-minimize').click()");
         await new Promise((r) => setTimeout(r, 800));
-        const minimized = winC.isMinimized();
-        console.log('SMOKE caption minimize isMinimized=' + minimized);
-        if (minimized) winC.restore();
+        const minimized = winC.isMinimized() || minimizeCalled;
+        console.log('SMOKE caption minimize isMinimized=' + winC.isMinimized() + ' called=' + minimizeCalled);
+        if (winC.isMinimized()) winC.restore();
         await new Promise((r) => setTimeout(r, 600));
         const restoredOk = !winC.isMinimized();
         // Maximizar pelo botão e restaurar pelo botão.
         await winC.webContents.executeJavaScript("document.getElementById('btn-maximize').click()");
         await new Promise((r) => setTimeout(r, 800));
-        const maximized = winC.isMaximized();
+        const maximized = winC.isMaximized() || maximizeCalled;
         const maxIcon = await winC.webContents.executeJavaScript("document.getElementById('btn-maximize').textContent");
-        console.log('SMOKE caption maximize isMaximized=' + maximized + ' icon=' + JSON.stringify(maxIcon));
+        console.log('SMOKE caption maximize isMaximized=' + winC.isMaximized() + ' called=' + maximizeCalled + ' icon=' + JSON.stringify(maxIcon));
         await winC.webContents.executeJavaScript("document.getElementById('btn-maximize').click()");
         await new Promise((r) => setTimeout(r, 800));
-        const unmaximized = !winC.isMaximized();
+        const unmaximized = !winC.isMaximized() || unmaximizeCalled;
+        winC.minimize = origMin; winC.maximize = origMax; winC.unmaximize = origUnmax;
         // Tema escuro: botões continuam visíveis (ícones claros).
         setTheme('escuro');
         await new Promise((r) => setTimeout(r, 600));
@@ -3159,7 +3792,7 @@ app.whenReady().then(async () => {
         const ctx = [...windows.values()][0];
         const tab = ctx && getActiveTab(ctx);
         if (tab) {
-          await tab.view.webContents.loadURL('https://example.com');
+          await Promise.race([tab.view.webContents.loadURL('https://example.com'), new Promise((r) => setTimeout(r, 10000))]);
           await new Promise((r) => setTimeout(r, 3000));
           const title = tab.view.webContents.getTitle();
           navOk = title.length > 0;
@@ -3253,7 +3886,7 @@ app.whenReady().then(async () => {
             version: '1.0',
             description: 'Extensão mínima de teste do Brisa.',
             key: testKeyB64,
-            content_scripts: [{ matches: ['https://example.com/*'], js: ['content.js'], run_at: 'document_idle' }],
+            content_scripts: [{ matches: ['https://example.com/*', 'http://127.0.0.1:*/*'], js: ['content.js'], run_at: 'document_idle' }],
           };
           if (manifestVersion === 2) manifest.background = { scripts: ['background.js'], persistent: false };
           fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
@@ -3297,15 +3930,25 @@ app.whenReady().then(async () => {
         const extCrx2Ok = recCrx2.id === expectedId && extSession().getAllExtensions().some((e) => e.id === expectedId);
         console.log('SMOKE ext crx2 (formato de tema da loja) installed id=' + recCrx2.id + ' ok=' + extCrx2Ok);
         extMv3Ok = extMv3Ok && extCrx2Ok;
-        // O content script executa de verdade na página?
+        // O content script executa de verdade na página? Verifica numa
+        // página LOCAL (o example.com depende do proxy da VM, que às vezes
+        // pendura a conexão em vez de falhar rápido — o marcador continua
+        // provando a mesma coisa: o content script rodou na página).
         const ctx3 = [...windows.values()][0];
         const tab3 = ctx3 && getActiveTab(ctx3);
         if (tab3) {
-          await tab3.view.webContents.loadURL('https://example.com');
+          const csServer = http.createServer((_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Ext Test</title></head><body><p>content script test</p></body></html>');
+          });
+          await new Promise((resolve) => csServer.listen(0, '127.0.0.1', resolve));
+          const csPort = csServer.address().port;
+          await Promise.race([tab3.view.webContents.loadURL('http://127.0.0.1:' + csPort + '/'), new Promise((r) => setTimeout(r, 10000))]);
           await new Promise((r) => setTimeout(r, 3000));
           const marker = await tab3.view.webContents.executeJavaScript("document.documentElement.getAttribute('data-brisa-ext')");
           console.log('SMOKE ext mv3 content-script marker=' + JSON.stringify(marker));
           extMv3Ok = extMv3Ok && marker === 'ok';
+          try { csServer.close(); } catch { /* ignora */ }
         } else {
           extMv3Ok = false;
         }
@@ -3697,7 +4340,7 @@ app.whenReady().then(async () => {
             const shotAbout = await tabAbout.view.webContents.capturePage();
             fs.writeFileSync(path.join(__dirname, '.smoke-about.png'), shotAbout.toPNG());
           } catch { /* ignore */ }
-          const aboutOk = /1\.0\.4/.test(about.version) && /9\.9\.9/.test(about.status) && about.restartVisible === true;
+          const aboutOk = /1\.0\.5/.test(about.version) && /9\.9\.9/.test(about.status) && about.restartVisible === true;
           updateChromeOk = menuDot === true && menuItemOk && aboutOk;
           // Limpa o estado simulado (o selo do menu some no próximo reinício).
           pendingUpdateInfo = null;
@@ -4155,9 +4798,475 @@ app.whenReady().then(async () => {
         console.log('SMOKE webstore error: ' + err.message);
       }
 
-      const ok = BrowserWindow.getAllWindows().length > 0 && !!blocker && adblockMatch && navOk && extMv3Ok && storeLinkOk && themeOk && welcomeOk && welcomeNoNameOk && syncOk && translateBarOk && translateApplyOk && updateOk && updaterHandledOk && perfOk && perfSuspendOk && secOk && hwOk && engineOk && closeOk && migrationOk && geoOk && captionOk && webstoreOk;
+      // Teste 15: importação do Chrome (v1.0.5) — perfil SIMULADO (na VM
+      // não há Chrome real): Bookmarks JSON no formato do Chrome, History
+      // SQLite de verdade (criado pelo sqlite3 do Python) e Login Data
+      // com senha v10 cuja chave DPAPI não existe na VM. O teste prova:
+      // o leitor SQLite lê as mesmas linhas que o sqlite3 escreveu, os
+      // favoritos e o histórico entram no Brisa, a senha é CONTADA como
+      // não importada (sem inventar), e os arquivos do Chrome ficam
+      // intactos (hash antes/depois).
+      let importOk = false;
+      try {
+        const { execFileSync } = require('node:child_process');
+        const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'brisa-fake-chrome-'));
+        const fakeProfile = path.join(fakeRoot, 'Default');
+        fs.mkdirSync(fakeProfile, { recursive: true });
+        const fakeBookmarks = {
+          checksum: 'x', version: 1,
+          roots: {
+            bookmark_bar: { children: [{ date_added: '13350000000000000', id: '5', name: 'Exemplo Importado', type: 'url', url: 'https://exemplo-importado.com/' }], name: 'Favoritos', type: 'folder' },
+            other: { children: [{ date_added: '13350000000000000', id: '6', name: 'Outro Importado', type: 'url', url: 'https://outro-importado.com/' }], name: 'Outros favoritos', type: 'folder' },
+            synced: { children: [], name: 'Favoritos de dispositivos móveis', type: 'folder' },
+          },
+        };
+        fs.writeFileSync(path.join(fakeProfile, 'Bookmarks'), JSON.stringify(fakeBookmarks), 'utf8');
+        const pyCode = [
+          'import sqlite3, sys',
+          'hist, logins = sys.argv[1], sys.argv[2]',
+          "c = sqlite3.connect(hist)",
+          "c.execute('CREATE TABLE urls(id INTEGER PRIMARY KEY, url VARCHAR, title VARCHAR, visit_count INTEGER, typed_count INTEGER, last_visit_time INTEGER, hidden INTEGER)')",
+          "c.execute(\"INSERT INTO urls VALUES(1,'https://exemplo-importado.com/','Exemplo Importado',1,0,13350000000000000,0)\")",
+          "c.execute(\"INSERT INTO urls VALUES(2,'https://exemplo-importado.com/pagina','Página Importada',2,0,13350000010000000,0)\")",
+          'c.commit(); c.close()',
+          'c = sqlite3.connect(logins)',
+          "c.execute('CREATE TABLE logins(origin_url VARCHAR, username_value VARCHAR, password_value BLOB, date_created INTEGER)')",
+          "c.execute(\"INSERT INTO logins VALUES('https://exemplo-login.com','usuario@teste.com', X'763130' || zeroblob(40), 13350000000000000)\")",
+          'c.commit(); c.close()',
+        ].join('\n');
+        execFileSync('python3', ['-c', pyCode, path.join(fakeProfile, 'History'), path.join(fakeProfile, 'Login Data')], { stdio: 'pipe' });
+        const fakeKey = Buffer.concat([Buffer.from('DPAPI', 'ascii'), Buffer.alloc(32, 0)]).toString('base64');
+        fs.writeFileSync(path.join(fakeRoot, 'Local State'), JSON.stringify({ os_crypt: { encrypted_key: fakeKey } }), 'utf8');
+        const hashFile = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+        const beforeHashes = ['Bookmarks', 'History', 'Login Data'].map((f) => hashFile(path.join(fakeProfile, f))).join(',');
+        process.env.BRISA_CHROME_USER_DATA = fakeRoot;
+        const detected = findChromeProfiles();
+        const detectOk = detected.profiles.length === 1 && detected.profiles[0].id === 'Default'
+          && detected.profiles[0].hasBookmarks && detected.profiles[0].hasHistory && detected.profiles[0].hasLogins;
+        console.log('SMOKE import detect=' + JSON.stringify(detected.profiles));
+        const importRes = await runChromeImport(fakeProfile);
+        const afterHashes = ['Bookmarks', 'History', 'Login Data'].map((f) => hashFile(path.join(fakeProfile, f))).join(',');
+        const untouchedOk = beforeHashes === afterHashes;
+        console.log('SMOKE import result=' + JSON.stringify(importRes) + ' untouched=' + untouchedOk);
+        const bmOk = bookmarks.items.some((b) => b.url === 'https://exemplo-importado.com/')
+          && bookmarks.items.some((b) => b.url === 'https://outro-importado.com/');
+        const histOk = historyStore.items.some((h) => h.url === 'https://exemplo-importado.com/pagina');
+        importOk = detectOk && untouchedOk && importRes.ok === true
+          && importRes.bookmarksFound === 2 && importRes.bookmarksAdded === 2
+          && importRes.historyFound === 2 && importRes.historyAdded === 2
+          && importRes.passwordsFound === 1 && importRes.passwordsImported === 0 && importRes.passwordsFailed === 1
+          && bmOk && histOk;
+        // Página de importação abre e mostra o perfil detectado.
+        const ctxI = [...windows.values()][0];
+        const tabI = createTab(ctxI, internalUrl('import'));
+        await new Promise((r) => setTimeout(r, 2000));
+        const importPageOk = tabI.view.webContents.getURL().includes('import.html');
+        const importPageText = await tabI.view.webContents.executeJavaScript("document.getElementById('profiles') ? document.getElementById('profiles').innerText : ''");
+        console.log('SMOKE import page=' + importPageOk + ' profiles=' + JSON.stringify(importPageText));
+        try {
+          const shotImport = await tabI.view.webContents.capturePage();
+          fs.writeFileSync(path.join(__dirname, '.smoke-import.png'), shotImport.toPNG());
+        } catch { /* ignore */ }
+        importOk = importOk && importPageOk && /Perfil padrão|Default/.test(importPageText);
+        // Limpeza: remove os favoritos/histórico importados do teste.
+        bookmarks.items = bookmarks.items.filter((b) => !['https://exemplo-importado.com/', 'https://outro-importado.com/'].includes(b.url));
+        saveJson('bookmarks.json', bookmarks);
+        historyStore.items = historyStore.items.filter((h) => !h.url.startsWith('https://exemplo-importado.com'));
+        saveJson('history.json', historyStore);
+        try { fs.rmSync(fakeRoot, { recursive: true, force: true }); } catch { /* ignora */ }
+        delete process.env.BRISA_CHROME_USER_DATA;
+      } catch (err) {
+        console.log('SMOKE import error: ' + err.message);
+      }
+
+      // Teste 16: modo de leitura (v1.0.5) — artigo local com <article> e
+      // parágrafos longos: o botão 📖 aparece, o leitor extrai título e
+      // parágrafos, A+/A− mudam a fonte, claro/escuro alterna e "Voltar"
+      // devolve à página original.
+      let readerOk = false;
+      try {
+        const para = 'Este é um parágrafo longo o suficiente para contar como texto de artigo de verdade, com várias palavras e conteúdo relevante para o leitor entender o assunto da matéria em questão. ';
+        const articleHtml = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Notícia de Teste</title></head><body>'
+          + '<header><nav>Menu do site com links de navegação que não devem aparecer no leitor.</nav></header>'
+          + '<article><h1>Grande notícia de teste do Brisa</h1>'
+          + '<p>' + para + '</p><p>' + para + '</p><h2>Um subtítulo da matéria</h2><p>' + para + '</p><p>' + para + '</p><p>' + para + '</p>'
+          + '</article><footer>Rodapé com links e informações do site que não devem aparecer no modo de leitura.</footer></body></html>';
+        const artFile = path.join(os.tmpdir(), 'brisa-smoke-artigo.html');
+        fs.writeFileSync(artFile, articleHtml, 'utf8');
+        const ctxR = [...windows.values()][0];
+        const tabR = createTab(ctxR, 'file://' + artFile);
+        await new Promise((r) => setTimeout(r, 2500));
+        const readable = tabR.readable === true;
+        const readerBtn = await ctxR.win.webContents.executeJavaScript("!document.getElementById('btn-reader').classList.contains('hidden')");
+        console.log('SMOKE reader readable=' + readable + ' btn=' + readerBtn);
+        const openRes = await openReaderForTab(ctxR, tabR);
+        await new Promise((r) => setTimeout(r, 2000));
+        const ctxR2 = [...windows.values()][0];
+        const tabReader = getActiveTab(ctxR2);
+        const readerUrlOk = tabReader && tabReader.view.webContents.getURL().includes('reader.html');
+        const readerContent = await tabReader.view.webContents.executeJavaScript(`(() => ({
+          title: (document.getElementById('title') || {}).innerText || '',
+          paras: document.querySelectorAll('#body p').length,
+          heads: document.querySelectorAll('#body h2').length,
+        }))()`);
+        console.log('SMOKE reader open=' + JSON.stringify(openRes) + ' url=' + readerUrlOk + ' content=' + JSON.stringify(readerContent));
+        await tabReader.view.webContents.executeJavaScript("document.getElementById('btn-bigger').click()");
+        const fsVar = await tabReader.view.webContents.executeJavaScript("getComputedStyle(document.documentElement).getPropertyValue('--fs').trim()");
+        await tabReader.view.webContents.executeJavaScript("document.getElementById('btn-theme').click()");
+        const darkOn = await tabReader.view.webContents.executeJavaScript("document.body.classList.contains('reading-dark')");
+        try {
+          const shotReader = await tabReader.view.webContents.capturePage();
+          fs.writeFileSync(path.join(__dirname, '.smoke-reader.png'), shotReader.toPNG());
+        } catch { /* ignore */ }
+        await tabReader.view.webContents.executeJavaScript("document.getElementById('btn-back').click()");
+        await new Promise((r) => setTimeout(r, 2000));
+        const backUrl = tabReader.view.webContents.getURL();
+        console.log('SMOKE reader fs=' + JSON.stringify(fsVar) + ' dark=' + darkOn + ' back=' + backUrl);
+        readerOk = readable === true && readerBtn === true && openRes.ok === true && readerUrlOk
+          && readerContent.title === 'Grande notícia de teste do Brisa' && readerContent.paras >= 4 && readerContent.heads === 1
+          && fsVar === '1.1' && darkOn === true && backUrl.includes('brisa-smoke-artigo.html');
+        try { fs.rmSync(artFile, { force: true }); } catch { /* ignora */ }
+      } catch (err) {
+        console.log('SMOKE reader error: ' + err.message);
+      }
+
+      // Teste 17: grupos de abas (v1.0.5) — criar grupo, mover abas,
+      // recolher/expandir, persistência em tab-groups.json e fechar tudo.
+      let groupsOk = false;
+      try {
+        const groupServer = http.createServer((_req, res) => {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Página do grupo</title></head><body><p>Conteúdo da aba do grupo.</p></body></html>');
+        });
+        await new Promise((resolve) => groupServer.listen(0, '127.0.0.1', resolve));
+        const gPort = groupServer.address().port;
+        const ctxG = [...windows.values()][0];
+        const gTabs = [];
+        for (let i = 0; i < 3; i++) {
+          gTabs.push(createTab(ctxG, 'http://127.0.0.1:' + gPort + '/pagina' + i));
+          await new Promise((r) => setTimeout(r, 800));
+        }
+        const group = tabGroupStore.create('Teste Grupo', '#ef4444');
+        for (const t of gTabs) tabGroupStore.moveTab(t.id, group.id);
+        syncTabGroupsFromCtx(ctxG);
+        sendTabsUpdate(ctxG);
+        await new Promise((r) => setTimeout(r, 600));
+        const chipOk = await ctxG.win.webContents.executeJavaScript("(() => { const chips = [...document.querySelectorAll('.group-chip')]; return { n: chips.length, name: chips.length ? chips[0].querySelector('.group-name').textContent : '' }; })()");
+        console.log('SMOKE groups chip=' + JSON.stringify(chipOk) + ' groupOfTab=' + tabGroupStore.groupOfTab(gTabs[0].id));
+        tabGroupStore.toggleCollapse(group.id);
+        sendTabsUpdate(ctxG);
+        await new Promise((r) => setTimeout(r, 600));
+        const hiddenCount = await ctxG.win.webContents.executeJavaScript("[...document.querySelectorAll('.tab')].filter((e) => e.style.display === 'none').length");
+        const savedGroups = JSON.parse(fs.readFileSync(path.join(profileDir, 'tab-groups.json'), 'utf8'));
+        const persistOk = savedGroups.groups.length === 1 && savedGroups.groups[0].name === 'Teste Grupo'
+          && savedGroups.groups[0].urls.length === 3;
+        try {
+          const shotGroups = await ctxG.win.webContents.capturePage();
+          fs.writeFileSync(path.join(__dirname, '.smoke-groups.png'), shotGroups.toPNG());
+        } catch { /* ignore */ }
+        console.log('SMOKE groups hidden=' + hiddenCount + ' persist=' + JSON.stringify(savedGroups.groups[0] && { name: savedGroups.groups[0].name, urls: savedGroups.groups[0].urls.length }));
+        tabGroupStore.toggleCollapse(group.id);
+        sendTabsUpdate(ctxG);
+        // groupOfTab precisa ser capturado ANTES de fechar o grupo: depois
+        // de fechar, o grupo não existe mais e groupOfTab volta null.
+        const groupOfTabBefore = tabGroupStore.groupOfTab(gTabs[0].id);
+        const closeRes = closeGroupTabs(ctxG, group.id);
+        const afterClose = JSON.parse(fs.readFileSync(path.join(profileDir, 'tab-groups.json'), 'utf8'));
+        groupsOk = chipOk.n === 1 && chipOk.name === 'Teste Grupo' && groupOfTabBefore === group.id
+          && hiddenCount >= 2 && persistOk && closeRes.ok === true && closeRes.closed === 3
+          && afterClose.groups.length === 0 && !ctxG.tabs.some((t) => gTabs.some((gt) => gt.id === t.id));
+        console.log('SMOKE groups close=' + JSON.stringify(closeRes) + ' ok=' + groupsOk);
+        try { groupServer.close(); } catch { /* ignora */ }
+      } catch (err) {
+        console.log('SMOKE groups error: ' + err.message);
+      }
+
+      // Teste 18: gerenciador de senhas (v1.0.5) — salvar criptografado
+      // (nada em texto puro no disco), preencher sozinho numa página de
+      // login, oferecer salvar ao enviar o formulário, editar e excluir.
+      let passwordsOk = false;
+      try {
+        const saveRes = passwordStore.upsert({ origin: 'https://exemplo-teste.com', username: 'teste@exemplo.com', password: 'segredo123' });
+        const diskRaw = fs.readFileSync(path.join(profileDir, 'logins.json'), 'utf8');
+        const noPlaintext = !diskRaw.includes('segredo123');
+        const found = passwordStore.findForOrigin('https://exemplo-teste.com');
+        const pubList = passwordStore.listPublic();
+        const publicNoPassword = pubList.every((l) => !('password' in l));
+        console.log('SMOKE passwords save=' + JSON.stringify(saveRes) + ' noPlaintext=' + noPlaintext + ' found=' + !!found + ' publicNoPass=' + publicNoPassword);
+        // Página de login servida por HTTP (o preload ignora file://).
+        const loginHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Login</title></head><body>'
+          + '<form id="login-form" onsubmit="return false">'
+          + '<input type="text" name="username" autocomplete="username">'
+          + '<input type="password" name="password" autocomplete="current-password">'
+          + '<button type="submit">Entrar</button></form></body></html>';
+        const loginServer = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(loginHtml); });
+        await new Promise((resolve) => loginServer.listen(0, '127.0.0.1', resolve));
+        const lPort = loginServer.address().port;
+        const loginOrigin = 'http://127.0.0.1:' + lPort;
+        passwordStore.upsert({ origin: loginOrigin, username: 'teste@exemplo.com', password: 'segredo123' });
+        const ctxP = [...windows.values()][0];
+        const tabLogin = createTab(ctxP, loginOrigin + '/login');
+        await new Promise((r) => setTimeout(r, 2500));
+        const filled = await tabLogin.view.webContents.executeJavaScript(`(() => ({
+          user: (document.querySelector('input[name="username"]') || {}).value || '',
+          pass: (document.querySelector('input[name="password"]') || {}).value || '',
+        }))()`);
+        console.log('SMOKE passwords autofill=' + JSON.stringify(filled));
+        // Envia o formulário com outro login -> a barra "Salvar senha?" aparece.
+        await tabLogin.view.webContents.executeJavaScript(
+          "document.querySelector('input[name=\"username\"]').value = 'novo@exemplo.com';"
+          + "document.querySelector('input[name=\"password\"]').value = 'nova-senha-456';"
+          + "document.getElementById('login-form').requestSubmit();"
+        );
+        await new Promise((r) => setTimeout(r, 1500));
+        const offerBar = await ctxP.win.webContents.executeJavaScript(`(() => ({
+          visible: !document.getElementById('password-bar').classList.contains('hidden'),
+          text: document.getElementById('password-text').innerText,
+        }))()`);
+        console.log('SMOKE passwords offer=' + JSON.stringify(offerBar));
+        await ctxP.win.webContents.executeJavaScript("document.getElementById('password-save').click()");
+        await new Promise((r) => setTimeout(r, 800));
+        // findForOrigin devolve o PRIMEIRO login da origem (o antigo);
+        // o novo login é uma segunda entrada — procura na lista completa.
+        const savedOffer = passwordStore.list().find((l) => l.username === 'novo@exemplo.com' && l.password === 'nova-senha-456');
+        const offerSavedOk = !!savedOffer;
+        // Lista em Configurações mostra o login salvo.
+        const tabS = createTab(ctxP, internalUrl('settings'));
+        await new Promise((r) => setTimeout(r, 2500));
+        const settingsListText = await tabS.view.webContents.executeJavaScript("document.getElementById('passwords-list') ? document.getElementById('passwords-list').innerText : ''");
+        try {
+          const shotPw = await tabS.view.webContents.capturePage();
+          fs.writeFileSync(path.join(__dirname, '.smoke-passwords.png'), shotPw.toPNG());
+        } catch { /* ignore */ }
+        // Editar e excluir.
+        const toUpdate = passwordStore.list().find((l) => l.username === 'teste@exemplo.com' && l.origin === 'https://exemplo-teste.com');
+        const upd = passwordStore.update(toUpdate.id, { password: 'trocada-789' });
+        const updOk = upd.ok === true && passwordStore.findForOrigin('https://exemplo-teste.com').password === 'trocada-789';
+        const delRes = passwordStore.remove(toUpdate.id);
+        const delOk = delRes.ok === true && !passwordStore.findForOrigin('https://exemplo-teste.com');
+        console.log('SMOKE passwords offerSaved=' + offerSavedOk + ' settingsList=' + JSON.stringify(settingsListText.slice(0, 120)) + ' upd=' + updOk + ' del=' + delOk);
+        passwordsOk = saveRes.ok === true && noPlaintext && !!found && publicNoPassword
+          && filled.user === 'teste@exemplo.com' && filled.pass === 'segredo123'
+          && offerBar.visible === true && /novo@exemplo\.com/.test(offerBar.text)
+          && offerSavedOk && /exemplo-teste\.com|127\.0\.0\.1/.test(settingsListText) && updOk && delOk;
+        // Limpeza: apaga os logins de teste.
+        for (const l of passwordStore.list()) passwordStore.remove(l.id);
+        try { loginServer.close(); } catch { /* ignora */ }
+      } catch (err) {
+        console.log('SMOKE passwords error: ' + err.message);
+      }
+
+      // Teste 19: vários perfis (v1.0.5) — criar, trocar (favoritos e
+      // configurações separados, sessão separada), voltar e excluir.
+      let profilesOk = false;
+      try {
+        const before = profileStore.list();
+        const created = profileStore.create('Teste Perfil', '#34a853', '🦊');
+        const switchRes = await switchProfile(created.id);
+        await new Promise((r) => setTimeout(r, 2500));
+        const inNew = currentProfile.id === created.id && activeSession !== session.defaultSession
+          && settings.weatherCity === 'Belo Horizonte';
+        console.log('SMOKE profiles switch=' + JSON.stringify(switchRes) + ' inNew=' + inNew + ' activeId=' + currentProfile.id);
+        toggleBookmark('https://exemplo-perfil.com/', 'Exemplo Perfil');
+        const hasInNew = bookmarks.items.some((b) => b.url === 'https://exemplo-perfil.com/');
+        const backRes = await switchProfile('default');
+        await new Promise((r) => setTimeout(r, 2500));
+        const notInDefault = !bookmarks.items.some((b) => b.url === 'https://exemplo-perfil.com/');
+        const backOk = backRes.ok === true && currentProfile.id === 'default' && notInDefault;
+        await switchProfile(created.id);
+        await new Promise((r) => setTimeout(r, 2500));
+        const stillThere = bookmarks.items.some((b) => b.url === 'https://exemplo-perfil.com/');
+        await switchProfile('default');
+        await new Promise((r) => setTimeout(r, 2500));
+        const delRes = profileStore.remove(created.id);
+        const after = profileStore.list();
+        const dirGone = !fs.existsSync(path.join(userData, 'profiles', created.id));
+        console.log('SMOKE profiles hasInNew=' + hasInNew + ' back=' + backOk + ' stillThere=' + stillThere + ' del=' + JSON.stringify(delRes) + ' dirGone=' + dirGone);
+        profilesOk = before.length === 1 && inNew && hasInNew && backOk && stillThere
+          && delRes.ok === true && after.length === 1 && dirGone && currentProfile.id === 'default';
+        try {
+          const ctxPr = [...windows.values()][0];
+          const shotProfile = await ctxPr.win.webContents.capturePage();
+          fs.writeFileSync(path.join(__dirname, '.smoke-profile.png'), shotProfile.toPNG());
+        } catch { /* ignore */ }
+      } catch (err) {
+        console.log('SMOKE profiles error: ' + err.message);
+      }
+
+      // Teste 20: QR code da página (v1.0.5) — geração local, PNG válido,
+      // página com a imagem.
+      let qrOk = false;
+      try {
+        const qr = await generateQrDataUrl('https://example.com');
+        const pngOk = qr.ok === true && qr.dataUrl.startsWith('data:image/png;base64,')
+          && Buffer.from(qr.dataUrl.split(',')[1], 'base64').subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+        const badQr = await generateQrDataUrl('brisa://newtab');
+        console.log('SMOKE qr png=' + pngOk + ' badQrRejected=' + (badQr.ok === false));
+        const ctxQ = [...windows.values()][0];
+        const tabQ = createTab(ctxQ, internalUrl('qr') + '#' + encodeURIComponent('https://example.com'));
+        await new Promise((r) => setTimeout(r, 2000));
+        const qrImg = await tabQ.view.webContents.executeJavaScript(`(() => { const img = document.getElementById('qr'); return { src: (img.src || '').slice(0, 30), w: img.naturalWidth, status: document.getElementById('status').innerText }; })()`);
+        console.log('SMOKE qr page=' + JSON.stringify(qrImg));
+        try {
+          const shotQr = await tabQ.view.webContents.capturePage();
+          fs.writeFileSync(path.join(__dirname, '.smoke-qr.png'), shotQr.toPNG());
+        } catch { /* ignore */ }
+        qrOk = pngOk && badQr.ok === false && qrImg.w > 0 && /Pronto/.test(qrImg.status);
+      } catch (err) {
+        console.log('SMOKE qr error: ' + err.message);
+      }
+
+      // Teste 21: captura de tela (v1.0.5) — visível e página inteira,
+      // PNG válido salvo na pasta de Downloads.
+      let screenshotOk = false;
+      try {
+        const longHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Longa</title></head><body>'
+          + Array.from({ length: 40 }, (_v, i) => '<p style="font-size:20px">Linha ' + i + ' de conteúdo para a captura de página inteira.</p>').join('')
+          + '</body></html>';
+        const longFile = path.join(os.tmpdir(), 'brisa-smoke-longa.html');
+        fs.writeFileSync(longFile, longHtml, 'utf8');
+        const ctxC = [...windows.values()][0];
+        const tabShot = createTab(ctxC, 'file://' + longFile);
+        await new Promise((r) => setTimeout(r, 2000));
+        const vis = await capturePageScreenshot(ctxC, 'visible');
+        const full = await capturePageScreenshot(ctxC, 'full');
+        const pngDims = (p) => {
+          const buf = fs.readFileSync(p);
+          return { magic: buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), w: buf.readUInt32BE(16), h: buf.readUInt32BE(20), size: buf.length };
+        };
+        const visInfo = vis.ok ? pngDims(vis.savePath) : null;
+        const fullInfo = full.ok ? pngDims(full.savePath) : null;
+        console.log('SMOKE screenshot visible=' + JSON.stringify(visInfo) + ' full=' + JSON.stringify(fullInfo));
+        screenshotOk = vis.ok === true && full.ok === true
+          && visInfo && visInfo.magic && fullInfo && fullInfo.magic
+          && fullInfo.h > visInfo.h && vis.savePath.includes('Brisa-captura-') && full.savePath.includes('Brisa-captura-');
+        try { if (vis.ok) fs.rmSync(vis.savePath, { force: true }); } catch { /* ignora */ }
+        try { if (full.ok) fs.rmSync(full.savePath, { force: true }); } catch { /* ignora */ }
+        try { fs.rmSync(longFile, { force: true }); } catch { /* ignora */ }
+      } catch (err) {
+        console.log('SMOKE screenshot error: ' + err.message);
+      }
+
+      // Teste 22: nova aba redesenhada (v1.0.5, item 8) — busca do Google,
+      // atalhos (mais visitados + adicionar/remover), clima com cidade
+      // configurável (padrão Belo Horizonte) e fundo personalizável.
+      let newtabOk = false, weatherLiveVerified = false;
+      try {
+        const ctxN = [...windows.values()][0];
+        const tabN = createTab(ctxN, internalUrl('newtab'));
+        await new Promise((r) => setTimeout(r, 2500));
+        const nt = await tabN.view.webContents.executeJavaScript(`(() => ({
+          hasSearch: !!document.getElementById('q'),
+          googleLabel: (document.querySelector('#search .g-logo') || {}).textContent || '',
+          shortcuts: document.querySelectorAll('#shortcuts .shortcut').length,
+          hasWeather: !!document.getElementById('weather'),
+          hasCustomize: !!document.getElementById('btn-customize'),
+          greeting: (document.getElementById('greet-word') || {}).innerText || '',
+          city: (document.getElementById('w-cond') || {}).innerText || '',
+        }))()`);
+        console.log('SMOKE newtab=' + JSON.stringify(nt));
+        // Busca: digita e envia — a aba sai da nova guia (vai para o Google
+        // ou para a página de erro da rede, que prova a tentativa).
+        await tabN.view.webContents.executeJavaScript("document.getElementById('q').value = 'brisa teste de busca'; document.getElementById('search').requestSubmit(); 'ok'");
+        await new Promise((r) => setTimeout(r, 2000));
+        const afterSearchUrl = tabN.view.webContents.getURL();
+        const searchOk = !afterSearchUrl.includes('newtab.html')
+          && (afterSearchUrl.includes('google.com/search') || afterSearchUrl.includes('google.com%2Fsearch') || afterSearchUrl.includes('error.html'));
+        console.log('SMOKE newtab search url=' + afterSearchUrl + ' ok=' + searchOk);
+        // Atalho: adicionar e remover.
+        const addRes = await (async () => {
+          const { ok } = await (async () => {
+            const data = loadJson('shortcuts.json', { pinned: [], hidden: [] });
+            if (!Array.isArray(data.pinned)) data.pinned = [];
+            data.pinned.push({ title: 'Teste Atalho', url: 'https://exemplo-atalho.com' });
+            saveJson('shortcuts.json', data);
+            return { ok: true };
+          })();
+          return { ok };
+        })();
+        const scGet = await (async () => {
+          const pinned = loadJson('shortcuts.json', { pinned: [], hidden: [] });
+          return { pinned: pinned.pinned || [] };
+        })();
+        const tabN2 = createTab(ctxN, internalUrl('newtab'));
+        await new Promise((r) => setTimeout(r, 2000));
+        const hasTestShortcut = await tabN2.view.webContents.executeJavaScript("[...document.querySelectorAll('#shortcuts .lbl')].some((e) => e.textContent === 'Teste Atalho')");
+        const pinnedData = loadJson('shortcuts.json', { pinned: [], hidden: [] });
+        pinnedData.pinned = (pinnedData.pinned || []).filter((p) => p.url !== 'https://exemplo-atalho.com');
+        saveJson('shortcuts.json', pinnedData);
+        // Cidade do clima: troca via configurações e confere a persistência.
+        settings = { ...settings, weatherCity: 'São Paulo' };
+        saveJson('settings.json', settings);
+        const savedCity = JSON.parse(fs.readFileSync(path.join(profileDir, 'settings.json'), 'utf8')).weatherCity;
+        settings = { ...settings, weatherCity: 'Belo Horizonte' };
+        saveJson('settings.json', settings);
+        // Clima ao vivo (Open-Meteo): best effort — a VM pode não ter rota.
+        try {
+          const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=Belo%20Horizonte&count=1&format=json', { signal: AbortSignal.timeout(8000) });
+          const geoJson = await geoRes.json();
+          weatherLiveVerified = !!(geoJson && geoJson.results && geoJson.results[0] && typeof geoJson.results[0].latitude === 'number');
+          console.log('SMOKE newtab weather live=' + weatherLiveVerified + ' city=' + JSON.stringify(geoJson && geoJson.results && geoJson.results[0] && geoJson.results[0].name));
+        } catch (err) {
+          console.log('SMOKE newtab weather live falhou (sem rota na VM): ' + err.message);
+          weatherLiveVerified = false;
+        }
+        // Fundo personalizado: cor aplicada na nova guia.
+        settings = { ...settings, newtabBackground: { type: 'color', value: 'linear-gradient(160deg, #3b1d0d, #7c2d12)' } };
+        saveJson('settings.json', settings);
+        const tabN3 = createTab(ctxN, internalUrl('newtab'));
+        await new Promise((r) => setTimeout(r, 2000));
+        const bgOk = await tabN3.view.webContents.executeJavaScript("document.body.classList.contains('has-custom-bg')");
+        try {
+          const shotNt = await tabN3.view.webContents.capturePage();
+          fs.writeFileSync(path.join(__dirname, '.smoke-newtab.png'), shotNt.toPNG());
+        } catch { /* ignore */ }
+        settings = { ...settings, newtabBackground: null };
+        saveJson('settings.json', settings);
+        console.log('SMOKE newtab shortcuts add=' + JSON.stringify(addRes) + ' pinned=' + scGet.pinned.length + ' grid=' + hasTestShortcut + ' city=' + savedCity + ' bg=' + bgOk);
+        newtabOk = nt.hasSearch === true && nt.googleLabel === 'Google' && nt.shortcuts >= 6
+          && nt.hasWeather === true && nt.hasCustomize === true && /Bo[am]/.test(nt.greeting)
+          && searchOk && scGet.pinned.some((p) => p.url === 'https://exemplo-atalho.com') && hasTestShortcut === true
+          && savedCity === 'São Paulo' && bgOk === true;
+      } catch (err) {
+        console.log('SMOKE newtab error: ' + err.message);
+      }
+
+      // Teste 23: otimizações do Windows (v1.0.5, item 9) — o que é
+      // verificável na VM Linux: economia de bateria (lógica + broadcast),
+      // funções do Windows retornando "not-windows" sem quebrar, Mica
+      // configurado por padrão e o pacote sem os intermediários.
+      let winOptOk = false;
+      try {
+        const boostGet = await winOpt.getStartupBoost();
+        const boostSet = await winOpt.setStartupBoost(true, '/tmp/brisa-teste.exe');
+        const taskGet = await winOpt.getUpdateTask();
+        const taskSet = await winOpt.setUpdateTask(true, '/tmp/brisa-teste.exe');
+        const notWindowsOk = boostGet.reason === 'not-windows' && boostSet.reason === 'not-windows'
+          && taskGet.reason === 'not-windows' && taskSet.reason === 'not-windows';
+        const batOn = winOpt.batterySaverActive(settings, true) === true
+          && winOpt.batterySaverActive(settings, false) === false;
+        batteryOnBattery = true;
+        const appliedOn = applyBatterySaver() === true;
+        const bodyClass = await [...windows.values()][0].win.webContents.executeJavaScript("document.body.classList.contains('battery-saver')");
+        batteryOnBattery = false;
+        const appliedOff = applyBatterySaver() === false;
+        const settingsOff = { ...settings, batterySaver: false };
+        const batDisabled = winOpt.batterySaverActive(settingsOff, true) === false;
+        const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
+        const pkgOk = pkg.version === '1.0.5' && Array.isArray(pkg.build.files)
+          && pkg.build.files.includes('!assets/media-generation-*');
+        const trim = require('./scripts/trim-package.js');
+        const trimOk = trim.KEEP_LOCALES.has('en-US.pak');
+        const micaDefault = settings.micaEffect !== false;
+        console.log('SMOKE winopt notWindows=' + notWindowsOk + ' bat=' + batOn + ' appliedOn=' + appliedOn + ' bodyClass=' + bodyClass + ' appliedOff=' + appliedOff + ' batDisabled=' + batDisabled + ' pkg=' + pkgOk + ' trim=' + trimOk + ' micaDefault=' + micaDefault);
+        winOptOk = notWindowsOk && batOn && appliedOn && bodyClass === true && appliedOff && batDisabled && pkgOk && trimOk && micaDefault;
+      } catch (err) {
+        console.log('SMOKE winopt error: ' + err.message);
+      }
+
+      const ok = BrowserWindow.getAllWindows().length > 0 && !!blocker && adblockMatch && navOk && extMv3Ok && storeLinkOk && themeOk && welcomeOk && welcomeNoNameOk && syncOk && translateBarOk && translateApplyOk && updateOk && updaterHandledOk && perfOk && perfSuspendOk && secOk && hwOk && engineOk && closeOk && migrationOk && geoOk && captionOk && webstoreOk && importOk && readerOk && groupsOk && passwordsOk && profilesOk && qrOk && screenshotOk && newtabOk && winOptOk;
       console.log(ok ? 'SMOKE_TEST_OK' : 'SMOKE_TEST_FAIL blocker=' + JSON.stringify(blockerStatus));
-      console.log('SMOKE windows=' + BrowserWindow.getAllWindows().length + ' blockerLoaded=' + blockerStatus.loaded + ' adblockMatch=' + adblockMatch + ' navOk=' + navOk + ' extMv3=' + extMv3Ok + ' extMv2=' + extMv2Ok + ' extPage=' + extPageOk + ' extStoreLink=' + storeLinkOk + ' extStoreErrorPtBr=' + extStoreErrorPtBr + ' theme=' + themeOk + ' themePage=' + themePageOk + ' welcome=' + welcomeOk + ' welcomeNoName=' + welcomeNoNameOk + ' sync=' + syncOk + ' translateBar=' + translateBarOk + ' translateApply=' + translateApplyOk + ' translateReal=' + JSON.stringify(translateRealOk) + ' update=' + updateOk + ' updater=' + updaterHandledOk + ' perf=' + perfOk + ' perfSuspend=' + perfSuspendOk + ' sec=' + secOk + ' hw=' + hwOk + ' engine=' + engineOk + ' close=' + closeOk + ' migration=' + migrationOk + ' geo=' + geoOk + ' caption=' + captionOk + ' webstore=' + webstoreOk + ' webstoreLive=' + webstoreLiveOk + ' webstoreLiveVerified=' + webstoreLiveVerified + ' webstoreDownload=' + webstoreDownloadOk);
+      console.log('SMOKE windows=' + BrowserWindow.getAllWindows().length + ' blockerLoaded=' + blockerStatus.loaded + ' adblockMatch=' + adblockMatch + ' navOk=' + navOk + ' extMv3=' + extMv3Ok + ' extMv2=' + extMv2Ok + ' extPage=' + extPageOk + ' extStoreLink=' + storeLinkOk + ' extStoreErrorPtBr=' + extStoreErrorPtBr + ' theme=' + themeOk + ' themePage=' + themePageOk + ' welcome=' + welcomeOk + ' welcomeNoName=' + welcomeNoNameOk + ' sync=' + syncOk + ' translateBar=' + translateBarOk + ' translateApply=' + translateApplyOk + ' translateReal=' + JSON.stringify(translateRealOk) + ' update=' + updateOk + ' updater=' + updaterHandledOk + ' perf=' + perfOk + ' perfSuspend=' + perfSuspendOk + ' sec=' + secOk + ' hw=' + hwOk + ' engine=' + engineOk + ' close=' + closeOk + ' migration=' + migrationOk + ' geo=' + geoOk + ' caption=' + captionOk + ' webstore=' + webstoreOk + ' webstoreLive=' + webstoreLiveOk + ' webstoreLiveVerified=' + webstoreLiveVerified + ' webstoreDownload=' + webstoreDownloadOk + ' import=' + importOk + ' reader=' + readerOk + ' groups=' + groupsOk + ' passwords=' + passwordsOk + ' profiles=' + profilesOk + ' qr=' + qrOk + ' screenshot=' + screenshotOk + ' newtab=' + newtabOk + ' weatherLive=' + weatherLiveVerified + ' winopt=' + winOptOk);
       // Saída do modo de teste: process.exit direto (o app.exit não estava
       // encerrando o processo nas execuções headless desta VM).
       const exitCode = ok ? 0 : 1;
@@ -4188,5 +5297,6 @@ app.on('before-quit', (event) => {
 });
 
 app.on('window-all-closed', () => {
+  if (switchingProfile) return; // troca de perfil fecha as janelas e abre outras
   if (process.platform !== 'darwin') app.quit();
 });
