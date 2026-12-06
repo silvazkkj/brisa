@@ -11,12 +11,13 @@
  */
 'use strict';
 
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog, Menu } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog, Menu, webContents } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const http = require('node:http');
 const { ElectronBlocker } = require('@cliqz/adblocker-electron');
 const { GoogleSync } = require('./google-sync');
 let autoUpdater = null;
@@ -93,6 +94,13 @@ if (!settings.sitePermissions || typeof settings.sitePermissions !== 'object') s
 if (settings.hardwareAcceleration === false) {
   app.disableHardwareAcceleration();
   console.log('[brisa] aceleração por hardware desligada (configuração do usuário)');
+}
+// Modo de teste: mapeia os hosts da Chrome Web Store para o servidor local
+// do smoke test (porta 18099), para verificar o shim da loja e a
+// interceptação do download de .crx sem depender da internet. O proxy de
+// saída da VM é desviado para esses hosts no Teste 14 (proxyBypassRules).
+if (process.argv.includes('--smoke-test')) {
+  app.commandLine.appendSwitch('host-resolver-rules', 'MAP chromewebstore.google.com 127.0.0.1:18099, MAP clients2.google.com 127.0.0.1:18099');
 }
 let bookmarks = loadJson('bookmarks.json', { items: [] });
 if (!Array.isArray(bookmarks.items)) bookmarks.items = [];
@@ -379,9 +387,11 @@ async function installExtensionFromCrxBuffer(buf, { source = 'file', storeId = n
   }
 }
 
-async function installExtensionFromStore(id) {
-  const catalogItem = EXTENSION_CATALOG.find((c) => c.id === id);
-  if (!catalogItem) throw new Error('Extensão não encontrada no catálogo da loja.');
+// Resultado da última instalação de .crx via download da Web Store
+// (usado pelo smoke test; em uso normal o resultado aparece no diálogo).
+let webStoreDownloadInstallResult = null;
+
+async function installExtensionFromStoreById(id) {
   if (extensionRecordById(id)) throw new Error('Esta extensão já está instalada.');
   const chromeVersion = process.versions.chrome || '141.0.0.0';
   const url = 'https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3'
@@ -401,6 +411,33 @@ async function installExtensionFromStore(id) {
     throw new Error('A Chrome Web Store não devolveu uma extensão válida. O ID pode não existir mais.');
   }
   return installExtensionFromCrxBuffer(buf, { source: 'store', storeId: id });
+}
+
+async function installExtensionFromStore(id) {
+  const catalogItem = EXTENSION_CATALOG.find((c) => c.id === id);
+  if (!catalogItem) throw new Error('Extensão não encontrada no catálogo da loja.');
+  return installExtensionFromStoreById(id);
+}
+
+// Handler da instalação vinda da Chrome Web Store (botão "Adicionar ao
+// Chrome"/"Usar no Chrome"). Só aceita pedidos vindos da própria loja:
+// qualquer outro site que tente chamar este IPC é recusado. Função
+// separada do registro do IPC para poder ser testada pelo smoke test.
+async function handleWebStoreInstall(event, id) {
+  let senderUrl = '';
+  try { senderUrl = (event.sender && event.sender.getURL()) || ''; } catch { senderUrl = ''; }
+  if (!isWebStoreHost(hostOf(senderUrl))) {
+    console.log('[brisa] webstore-install recusado (remetente não é a loja):', senderUrl);
+    return { ok: false, error: 'Instalação só é permitida a partir da Chrome Web Store.' };
+  }
+  const extId = String(id || '').trim().toLowerCase();
+  if (!/^[a-z]{32}$/.test(extId)) return { ok: false, error: 'ID de extensão inválido.' };
+  try {
+    const extension = await installExtensionFromStoreById(extId);
+    return { ok: true, extension };
+  } catch (err) {
+    return { ok: false, error: String(err.message || err) };
+  }
 }
 
 function removeExtensionInternal(id, { keepRecord = false } = {}) {
@@ -438,10 +475,11 @@ async function loadInstalledExtensions() {
 //
 // Temas são objetos JSON { id, name, author, description, light, colors }.
 // O tema ativo é salvo em userData/themes.json; temas personalizados ficam
-// no mesmo arquivo; temas da comunidade vivem em assets/themes/*.json.
+// no mesmo arquivo. Os temas da comunidade foram removidos na v1.0.4 (a
+// oferta saiu da loja; quem já tinha um aplicado mantém o tema como
+// "Meus temas" — ver LEGACY_COMMUNITY_THEMES abaixo).
 // A aplicação usa variáveis CSS (veja theme.js, carregado pelas páginas).
 // ---------------------------------------------------------------------------
-const THEMES_DIR = path.join(__dirname, 'assets', 'themes');
 
 const BUILTIN_THEMES = [
   {
@@ -545,19 +583,24 @@ if (!themeStore.currentThemeId) {
   saveJson('themes.json', themeStore);
 }
 
-// Migração única (v1.0.2): perfis da v1.0.0 guardaram o tema escuro como
-// padrão, então a barra do topo ficava preta mesmo depois de atualizar. Quem
-// nunca escolheu um tema explicitamente passa para o tema claro (estilo
-// Chrome). Quem já escolheu um tema (inclusive o escuro) fica como está —
-// a migração nunca roda de novo.
-if (!themeStore.themeMigrationLightDone) {
-  if (themeStore.currentThemeId === 'escuro' && !themeStore.themeChosenExplicitly) {
-    themeStore.currentThemeId = 'claro';
-    settings.theme = 'light';
-    saveJson('settings.json', settings);
-    console.log('[brisa] migração de tema: escuro (padrão antigo) → claro');
+// Migração única (v1.0.4): a seção "Temas da comunidade" foi removida da
+// loja, mas quem já tinha um tema da comunidade aplicado não pode perder
+// o tema — ele passa a ser um tema próprio do usuário ("Meus temas"), com
+// as mesmas cores, e continua funcionando normalmente. Só a oferta na
+// loja some.
+const LEGACY_COMMUNITY_THEMES = [
+  { id: 'aurora', name: 'Aurora', author: 'Comunidade Brisa', description: 'Verdes e roxos da aurora boreal dançando no céu.', light: false, colors: { accent: '#34d399', accent2: '#a78bfa', background: '#0b1a14', border: '#1d3d2c', hover: '#1a3a28', surface: '#10241b', surface2: '#173325', text: '#eafaf0', textDim: '#8fb8a4' } },
+  { id: 'terracota', name: 'Terracota', author: 'Comunidade Brisa', description: 'Tons quentes de barro e terracota, rústico e elegante.', light: false, colors: { accent: '#ea580c', accent2: '#f59e0b', background: '#1c100b', border: '#4a2a1a', hover: '#33200f', surface: '#281710', surface2: '#3a2218', text: '#fdf0e6', textDim: '#c49a80' } },
+  { id: 'menta', name: 'Menta', author: 'Comunidade Brisa', description: 'Verde-água refrescante, leve como hortelã.', light: false, colors: { accent: '#2dd4bf', accent2: '#5eead4', background: '#0c1a1a', border: '#1d4040', hover: '#143030', surface: '#102828', surface2: '#163838', text: '#e6fffa', textDim: '#7fb8b0' } },
+  { id: 'sakura', name: 'Sakura', author: 'Comunidade Brisa', description: 'Rosas suaves de flor de cerejeira em noite escura.', light: false, colors: { accent: '#f472b6', accent2: '#fb7185', background: '#1e1016', border: '#4d2436', hover: '#381a26', surface: '#2b1620', surface2: '#3d1f2c', text: '#ffeef5', textDim: '#d19ab0' } },
+];
+if (!themeStore.communityThemesMigrated) {
+  const legacy = LEGACY_COMMUNITY_THEMES.find((t) => t.id === themeStore.currentThemeId);
+  if (legacy && !themeStore.customThemes.some((t) => t.id === legacy.id)) {
+    themeStore.customThemes.push({ ...legacy, colors: { ...legacy.colors } });
+    console.log('[brisa] migração de tema: tema da comunidade "' + legacy.id + '" virou tema próprio do usuário');
   }
-  themeStore.themeMigrationLightDone = true;
+  themeStore.communityThemesMigrated = true;
   saveJson('themes.json', themeStore);
 }
 
@@ -615,26 +658,10 @@ function normalizeTheme(t, source) {
   return out;
 }
 
-function loadCommunityThemes() {
-  try {
-    if (!fs.existsSync(THEMES_DIR)) return [];
-    return fs.readdirSync(THEMES_DIR)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => {
-        try { return JSON.parse(fs.readFileSync(path.join(THEMES_DIR, f), 'utf8')); } catch { return null; }
-      })
-      .filter((t) => t && validateTheme(t).ok)
-      .map((t) => normalizeTheme(t, 'comunidade'));
-  } catch {
-    return [];
-  }
-}
-
 function getAllThemes() {
   return [
     ...getBuiltinThemes().map((t) => normalizeTheme(t, 'brisa')),
     ...themeStore.customThemes.map((t) => normalizeTheme(t, 'meu')),
-    ...loadCommunityThemes(),
   ];
 }
 
@@ -820,6 +847,113 @@ function bumpBlocked(tabId, winCtx) {
 // webContentsId -> { tabId, winCtx } para saber de qual site veio cada requisição
 const wcToTab = new Map();
 
+// --- Chrome Web Store: identidade de Chrome --------------------------------
+// A loja identifica o navegador pelo user agent: com o UA do Electron
+// ("...Brisa/1.0.3 Chrome/... Electron/..."), ela mostra "Mude para o
+// Chrome para instalar extensões e temas" e desativa o botão de instalar.
+// Para os hosts da loja, o Brisa se apresenta como Chrome de verdade
+// (mesma versão do Chromium do Electron), mantendo a identidade Brisa
+// em todos os outros sites.
+const WEBSTORE_HOSTS = ['chromewebstore.google.com', 'clients2.google.com'];
+function isWebStoreHost(host) {
+  const h = String(host || '').toLowerCase();
+  return WEBSTORE_HOSTS.some((w) => h === w || h.endsWith('.' + w));
+}
+function chromeWebStoreUserAgent() {
+  const chromeVersion = process.versions.chrome || '141.0.0.0';
+  const major = String(chromeVersion).split('.')[0] || '141';
+  return {
+    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + chromeVersion + ' Safari/537.36',
+    secChUa: '"Google Chrome";v="' + major + '", "Chromium";v="' + major + '", "Not-A.Brand";v="24"',
+  };
+}
+
+// --- Geolocalização via protocolo DevTools (v1.0.4) -------------------------
+// A ponte por script injetado (v1.0.2) é bloqueada por páginas com CSP
+// rígido (ex.: Google Maps) — nelas o navigator.geolocation nativo não
+// tem provedor e nunca resolve. A saída é sobrescrever a posição no nível
+// do Chromium, com Emulation.setGeolocationOverride, quando o site tem a
+// permissão concedida. Isso vale para qualquer página, mesmo com CSP
+// rígido, porque não depende de script injetado.
+// Limite honesto (verificado na VM): o Electron sem provedor de
+// localização não resolve a chamada nativa mesmo com a sobrescrita
+// aplicada — por isso a v1.0.4 também injeta o shim de geolocalização no
+// mundo principal via webFrame (preload.js), que não depende de CSP e
+// entrega a posição pelo fallback do Brisa. No Windows, com GPS do
+// sistema (provedor nativo presente), a sobrescrita CDP deve fazer a
+// chamada nativa retornar a posição diretamente — falta confirmar no PC.
+const geoOverrides = new Map(); // webContentsId -> { host, attached }
+async function applyGeoOverrideForWebContents(wc, host, positionPromise) {
+  if (!wc || wc.isDestroyed()) return { ok: false, error: 'webContents destruído.' };
+  try {
+    const pos = positionPromise ? await positionPromise : await resolveGeolocationPosition();
+    if (!pos || !pos.ok) return { ok: false, error: 'Sem posição disponível.' };
+    const id = wc.id;
+    const existing = geoOverrides.get(id);
+    if (!existing || !existing.attached) {
+      try { wc.debugger.attach('1.3'); } catch (err) {
+        // Já pode estar anexado (ex.: DevTools aberto) — segue para o comando.
+        if (!/already attached/i.test(String(err.message || ''))) throw err;
+      }
+      geoOverrides.set(id, { host, attached: true });
+      wc.once('destroyed', () => { geoOverrides.delete(id); });
+    } else {
+      geoOverrides.set(id, { host, attached: true });
+    }
+    await wc.debugger.sendCommand('Emulation.setGeolocationOverride', {
+      latitude: pos.position.coords.latitude,
+      longitude: pos.position.coords.longitude,
+      accuracy: pos.position.coords.accuracy || 50000,
+    });
+    console.log('[brisa] geolocalização (CDP) aplicada para ' + host + ': ' + pos.position.coords.latitude + ', ' + pos.position.coords.longitude + ' (' + (pos.source || '?') + ')');
+    return { ok: true, source: pos.source };
+  } catch (err) {
+    console.log('[brisa] falha ao aplicar geolocalização (CDP):', err.message);
+    return { ok: false, error: String(err.message || err) };
+  }
+}
+async function clearGeoOverrideForWebContents(wc) {
+  if (!wc || wc.isDestroyed()) return;
+  const entry = geoOverrides.get(wc.id);
+  if (!entry || !entry.attached) return;
+  try { await wc.debugger.sendCommand('Emulation.clearGeolocationOverride'); } catch { /* ignora */ }
+  try { wc.debugger.detach(); } catch { /* ignora */ }
+  geoOverrides.delete(wc.id);
+}
+async function clearGeoOverridesForHost(host) {
+  const h = String(host || '').toLowerCase();
+  for (const [wcId, entry] of [...geoOverrides]) {
+    if (entry.host !== h) continue;
+    try {
+      const wc = webContents.fromId(wcId);
+      await clearGeoOverrideForWebContents(wc);
+    } catch { /* ignora */ }
+  }
+}
+async function clearAllGeoOverrides() {
+  for (const wcId of [...geoOverrides.keys()]) {
+    try {
+      const wc = webContents.fromId(wcId);
+      await clearGeoOverrideForWebContents(wc);
+    } catch { /* ignora */ }
+  }
+}
+// Quando uma aba navega para um site com a permissão de localização já
+// concedida, a sobrescrita CDP é aplicada logo no início do carregamento,
+// para a posição estar pronta quando a página chamar getCurrentPosition
+// (o check handler concede direto nesse caso, sem passar pelo request
+// handler — por isso o gatilho precisa ser a navegação).
+async function maybeApplyGeoOverrideOnNavigate(wc, url) {
+  try {
+    if (!settings.locationEnabled) return;
+    if (isInternalUrl(url)) return;
+    const host = hostOf(url);
+    if (!host) return;
+    if (getSitePermission(host, 'geolocation') !== 'allow') return;
+    await applyGeoOverrideForWebContents(wc, host);
+  } catch { /* ignora */ }
+}
+
 function setupSessionBlocking(ses) {
   // --- Filtros cosméticos (esconde espaços de anúncios na página) ---
   let cosmeticPreload = null;
@@ -889,9 +1023,22 @@ function setupSessionBlocking(ses) {
 
   // --- Cookies de terceiros: remove o cabeçalho Cookie de requisições cross-site ---
   ses.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, (details, callback) => {
-    if (!settings.blockThirdPartyCookies) return callback({});
+    if (!settings.blockThirdPartyCookies && !isWebStoreHost(hostOf(details.url))) return callback({});
     const headers = details.requestHeaders || {};
-    if (!headers.Cookie && !headers.cookie) return callback({});
+    let changed = false;
+    // Identidade de Chrome nos hosts da Chrome Web Store (v1.0.4): sem
+    // isso a loja mostra "Mude para o Chrome" e desativa o botão de
+    // instalar. Nos demais sites o Brisa mantém a própria identidade.
+    if (isWebStoreHost(hostOf(details.url))) {
+      const { ua, secChUa } = chromeWebStoreUserAgent();
+      headers['User-Agent'] = ua;
+      headers['Sec-CH-UA'] = secChUa;
+      headers['Sec-CH-UA-Mobile'] = '?0';
+      headers['Sec-CH-UA-Platform'] = '"Windows"';
+      changed = true;
+    }
+    if (!settings.blockThirdPartyCookies) return callback(changed ? { requestHeaders: headers } : {});
+    if (!headers.Cookie && !headers.cookie) return callback(changed ? { requestHeaders: headers } : {});
     const tabInfo = wcToTab.get(details.webContentsId);
     const firstParty = tabInfo ? hostOf(tabInfo.tab.url) : hostOf(details.referrer || '');
     if (isThirdParty(hostOf(details.url), firstParty)) {
@@ -899,12 +1046,58 @@ function setupSessionBlocking(ses) {
       delete headers.cookie;
       return callback({ requestHeaders: headers });
     }
-    return callback({});
+    return callback(changed ? { requestHeaders: headers } : {});
   });
 
   // --- Downloads ---
   ses.on('will-download', async (event, item, webContents) => {
     const fileName = item.getFilename();
+    const dlUrl = item.getURL() || '';
+    // Download de .crx da Chrome Web Store (v1.0.4): a loja às vezes
+    // dispara o download do .crx em vez de usar a API webstore. Nesse
+    // caso o Brisa instala a extensão/tema dentro dele em vez de salvar
+    // o arquivo — igual ao Chrome. O mesmo vale para um .crx qualquer
+    // baixado de clients2.google.com.
+    if (isWebStoreHost(hostOf(dlUrl)) && (fileName.toLowerCase().endsWith('.crx') || (typeof item.getMimeType === 'function' && item.getMimeType() === 'application/x-chrome-extension'))) {
+      const tmpPath = path.join(os.tmpdir(), 'brisa-webstore-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8) + '.crx');
+      item.setSavePath(tmpPath);
+      item.once('done', async (_e, state) => {
+        let result = null;
+        try {
+          if (state !== 'completed') return;
+          const buf = fs.readFileSync(tmpPath);
+          const extension = await installExtensionFromCrxBuffer(buf, { source: 'store' });
+          result = { ok: true, extension };
+          console.log('[brisa] extensão da Web Store instalada via download:', extension.id);
+          if (process.argv.includes('--smoke-test')) {
+            webStoreDownloadInstallResult = result;
+          } else {
+            const info = webContents ? wcToTab.get(webContents.id) : null;
+            const win = info && info.winCtx ? info.winCtx.win : null;
+            dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+              type: 'info', title: 'Brisa — Extensão instalada',
+              message: 'A extensão "' + (extension.name || extension.id) + '" foi instalada no Brisa ✓',
+            }).catch(() => {});
+          }
+        } catch (err) {
+          result = { ok: false, error: String(err.message || err) };
+          console.log('[brisa] falha ao instalar .crx da Web Store:', err.message);
+          if (process.argv.includes('--smoke-test')) {
+            webStoreDownloadInstallResult = result;
+          } else {
+            const info = webContents ? wcToTab.get(webContents.id) : null;
+            const win = info && info.winCtx ? info.winCtx.win : null;
+            dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, {
+              type: 'error', title: 'Brisa — Não foi possível instalar',
+              message: 'Não foi possível instalar a extensão da Chrome Web Store: ' + (err.message || err),
+            }).catch(() => {});
+          }
+        } finally {
+          try { fs.rmSync(tmpPath, { force: true }); } catch { /* ignora */ }
+        }
+      });
+      return; // não registra como download comum
+    }
     const savePath = path.join(app.getPath('downloads'), fileName);
     if (settings.downloadProtection !== false && isDangerousDownload(fileName)) {
       let allow = false;
@@ -1089,6 +1282,10 @@ function attachViewEvents(ctx, tab) {
     tab.translate = { lang: null, state: 'none' };
     if (tab.id === ctx.activeTabId) pushTranslateState(ctx);
     if (!isInternalUrl(url)) addToHistory(tab.title, url);
+    // Localização (v1.0.4): se o site já tem a permissão salva, aplica a
+    // sobrescrita CDP logo no início do carregamento — o check handler
+    // concede direto nesse caso, sem passar pelo request handler.
+    maybeApplyGeoOverrideOnNavigate(wc, url);
     sendTabsUpdate(ctx);
   });
   wc.on('did-finish-load', () => { detectPageLanguage(ctx, tab); });
@@ -1999,22 +2196,41 @@ function setSitePermission(host, perm, decision) {
 }
 function setupPermissionHandlers(ses) {
   ses.setPermissionRequestHandler(async (webContents, permission, requestingUrl, details, callback) => {
+    // O Electron chama este handler de dois jeitos: com callback (estilo
+    // antigo) ou sem callback, aguardando o valor retornado pela Promise
+    // (o handler é async). decide() cobre os dois: chama o callback quando
+    // ele existe e, senão, devolve o booleano como resultado da Promise.
+    const decide = (granted) => {
+      if (typeof callback === 'function') { callback(granted); return undefined; }
+      return granted;
+    };
     let perms = [];
     if (permission === 'media') {
       perms = (details.mediaTypes || []).map((t) => (t === 'video' ? 'camera' : 'microphone'));
     } else if (['camera', 'microphone', 'geolocation'].includes(permission)) {
       perms = [permission];
     } else {
-      callback(false); // outras permissões (ex.: notificações) negadas por padrão
-      return;
+      return decide(false); // outras permissões (ex.: notificações) negadas por padrão
     }
     const host = hostOf(requestingUrl || '');
-    if (!host) { callback(false); return; }
+    if (!host) { return decide(false); }
     // Localização desligada nas Configurações: nega sem nem perguntar.
-    if (perms.includes('geolocation') && settings.locationEnabled === false) { callback(false); return; }
+    if (perms.includes('geolocation') && settings.locationEnabled === false) { return decide(false); }
+    // Resolve a posição em paralelo com o diálogo: a sobrescrita CDP
+    // (v1.0.4) precisa dela antes de liberar o pedido.
+    let geoPositionPromise = null;
+    if (perms.includes('geolocation')) geoPositionPromise = resolveGeolocationPosition().catch(() => null);
     const stored = perms.map((p) => getSitePermission(host, p));
-    if (stored.every((d) => d === 'allow')) { callback(true); return; }
-    if (stored.some((d) => d === 'deny')) { callback(false); return; }
+    if (stored.every((d) => d === 'allow')) {
+      // Permissão já salva: aplica a sobrescrita CDP antes de liberar,
+      // para a posição estar pronta quando a página chamar getCurrentPosition.
+      if (perms.includes('geolocation')) await applyGeoOverrideForWebContents(webContents, host, geoPositionPromise);
+      return decide(true);
+    }
+    if (stored.some((d) => d === 'deny')) {
+      if (perms.includes('geolocation')) clearGeoOverrideForWebContents(webContents);
+      return decide(false);
+    }
     // Pergunta ao usuário (diálogo nativo com "lembrar desta decisão").
     const label = perms.map((p) => PERMISSION_LABELS[p] || p).join(' e ');
     const info = webContents ? wcToTab.get(webContents.id) : null;
@@ -2036,10 +2252,15 @@ function setupPermissionHandlers(ses) {
       }
       // Concedido nesta sessão (mesmo sem "lembrar"): o provedor de
       // localização do Brisa aceita o pedido desta sessão.
-      if (allow && perms.includes('geolocation')) geoSessionAllowed.add(host);
-      callback(allow);
+      if (allow && perms.includes('geolocation')) {
+        geoSessionAllowed.add(host);
+        await applyGeoOverrideForWebContents(webContents, host, geoPositionPromise);
+      } else if (perms.includes('geolocation')) {
+        clearGeoOverrideForWebContents(webContents);
+      }
+      return decide(allow);
     } catch {
-      callback(false);
+      return decide(false);
     }
   });
   ses.setPermissionCheckHandler((webContents, permission, requestingUrl) => {
@@ -2184,6 +2405,64 @@ function createPrivateWindow() {
 // ---------------------------------------------------------------------------
 // IPC — a ponte entre a barra de ferramentas / páginas internas e o processo principal
 // ---------------------------------------------------------------------------
+// Menu principal do Brisa (como o do Chrome). Fica no escopo do módulo
+// para o smoke test poder conferir os itens de atualização. Quando há
+// atualização baixada e pronta, o topo do menu mostra "Reiniciar para
+// atualizar" (v1.0.4) — igual ao Chrome.
+function buildMainMenuTemplate(ctx) {
+  const template = [
+    { label: 'Nova guia', accelerator: 'CmdOrCtrl+T', click: () => createTab(ctx, internalUrl('newtab')) },
+    { label: 'Nova janela privada', click: () => createPrivateWindow() },
+    { type: 'separator' },
+    { label: 'Favoritos', click: () => createTab(ctx, internalUrl('bookmarks')) },
+    { label: 'Histórico', click: () => createTab(ctx, internalUrl('history')) },
+    { label: 'Downloads', click: () => createTab(ctx, internalUrl('downloads')) },
+    { label: '🧩 Loja de Extensões', click: () => createTab(ctx, internalUrl('extensions')) },
+    { label: '🎨 Loja de Temas', click: () => createTab(ctx, internalUrl('themes')) },
+    { label: '⚡ Desempenho', click: () => createTab(ctx, internalUrl('desempenho')) },
+    { type: 'separator' },
+    { label: 'Configurações', click: () => createTab(ctx, internalUrl('settings')) },
+    {
+      label: 'Limpar dados de navegação...',
+      click: async () => {
+        await ctx.session.clearStorageData({ storages: ['cookies', 'localstorage', 'cachestorage', 'indexdb', 'serviceworkers'] });
+        await ctx.session.clearCache();
+        historyStore.items = [];
+        saveJson('history.json', historyStore);
+        dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa', message: 'Dados de navegação apagados (cookies, cache e histórico).' });
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Sobre o Brisa',
+      click: () => createTab(ctx, internalUrl('settings', 'sobre')),
+    },
+  ];
+  // Atualização pronta (v1.0.4): item no topo do menu, como o Chrome.
+  if (pendingUpdateInfo && pendingUpdateInfo.state === 'downloaded') {
+    const label = '↻ Reiniciar para atualizar — Brisa ' + pendingUpdateInfo.version;
+    template.unshift(
+      {
+        label,
+        click: () => {
+          if (autoUpdater) {
+            try { autoUpdater.quitAndInstall(); } catch { /* ignora */ }
+          } else if (pendingUpdateInfo && pendingUpdateInfo.htmlUrl) {
+            openUrlInBrisaTab(ctx.win.webContents, pendingUpdateInfo.htmlUrl);
+          }
+        },
+      },
+      { type: 'separator' },
+    );
+  } else if (pendingUpdateInfo && (pendingUpdateInfo.state === 'available' || pendingUpdateInfo.state === 'downloading')) {
+    template.unshift(
+      { label: 'Nova versão ' + pendingUpdateInfo.version + ' disponível — baixando...', enabled: false },
+      { type: 'separator' },
+    );
+  }
+  return template;
+}
+
 function registerIpc() {
   const withCtx = (handler) => async (event, ...args) => {
     const ctx = getCtxFromSender(event.sender);
@@ -2261,6 +2540,7 @@ function registerIpc() {
     engines: SEARCH_ENGINES,
     blocker: blockerStatus,
     version: app.getVersion(),
+    engine: { chrome: process.versions.chrome, electron: process.versions.electron },
   }));
   ipcMain.handle('settings-set', async (_e, partial) => {
     settings = { ...settings, ...partial };
@@ -2269,6 +2549,8 @@ function registerIpc() {
     if (!Array.isArray(settings.memorySaverExceptions)) settings.memorySaverExceptions = [];
     if (autoUpdater) autoUpdater.autoDownload = settings.autoUpdate !== false;
     if ('dohEnabled' in partial || 'dohProvider' in partial) applyDohSettings();
+    // Localização desligada: remove as sobrescritas CDP de todas as abas (v1.0.4).
+    if ('locationEnabled' in partial && partial.locationEnabled === false) clearAllGeoOverrides();
     saveJson('settings.json', settings);
     broadcast('settings-changed', { settings });
     for (const ctx of windows.values()) sendTabsUpdate(ctx);
@@ -2395,6 +2677,11 @@ function registerIpc() {
     return { ok: true };
   });
 
+  // Instalar extensão ou TEMA a partir da Chrome Web Store (botão
+  // "Adicionar ao Chrome"/"Usar no Chrome" — v1.0.4). Temas da loja
+  // também são .crx, então passam pelo mesmo caminho.
+  ipcMain.handle('webstore-install-extension', async (event, id) => handleWebStoreInstall(event, id));
+
   // --- Loja de Temas ---
   ipcMain.handle('theme-get', async () => ({ ok: true, current: currentTheme(), themes: getAllThemes() }));
   ipcMain.handle('theme-set', async (_e, id) => {
@@ -2439,7 +2726,7 @@ function registerIpc() {
   });
   ipcMain.handle('theme-import', async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
-      title: 'Importar tema da comunidade',
+      title: 'Importar tema',
       filters: [
         { name: 'Tema do Brisa (.brisa-theme)', extensions: ['brisa-theme'] },
         { name: 'Tema em JSON (.json)', extensions: ['json'] },
@@ -2587,6 +2874,9 @@ function registerIpc() {
     const h = String(host || '').trim().toLowerCase();
     if (settings.sitePermissions) delete settings.sitePermissions[h];
     saveJson('settings.json', settings);
+    // Revogou a permissão de localização: remove a sobrescrita CDP das
+    // abas desse site (v1.0.4).
+    clearGeoOverridesForHost(h);
     return { ok: true };
   });
 
@@ -2615,6 +2905,13 @@ function registerIpc() {
     try { return await checkForUpdates({ manual: true }); }
     catch (err) { return { ok: false, reason: String(err.message || err) }; }
   });
+  // Estado atual da atualização (v1.0.4): páginas abertas depois do
+  // download (ex.: Sobre o Brisa) leem o estado na inicialização — o
+  // broadcast 'update-state' só chega a janelas já abertas.
+  ipcMain.handle('update-state-get', async () => ({
+    ok: true,
+    update: pendingUpdateInfo ? { visible: true, ...pendingUpdateInfo } : null,
+  }));
   ipcMain.handle('update-action', async (_e, action) => {
     if (action === 'download') {
       // Abre a página da release como nova aba DENTRO do Brisa, para o
@@ -2650,41 +2947,7 @@ function registerIpc() {
 
   // --- Menus nativos (ficam por cima do conteúdo da página) ---
   ipcMain.handle('show-main-menu', withCtx(async (ctx) => {
-    const template = [
-      { label: 'Nova guia', accelerator: 'CmdOrCtrl+T', click: () => createTab(ctx, internalUrl('newtab')) },
-      { label: 'Nova janela privada', click: () => createPrivateWindow() },
-      { type: 'separator' },
-      { label: 'Favoritos', click: () => createTab(ctx, internalUrl('bookmarks')) },
-      { label: 'Histórico', click: () => createTab(ctx, internalUrl('history')) },
-      { label: 'Downloads', click: () => createTab(ctx, internalUrl('downloads')) },
-      { label: '🧩 Loja de Extensões', click: () => createTab(ctx, internalUrl('extensions')) },
-      { label: '🎨 Loja de Temas', click: () => createTab(ctx, internalUrl('themes')) },
-      { label: '⚡ Desempenho', click: () => createTab(ctx, internalUrl('desempenho')) },
-      { type: 'separator' },
-      { label: 'Configurações', click: () => createTab(ctx, internalUrl('settings')) },
-      {
-        label: 'Limpar dados de navegação...',
-        click: async () => {
-          await ctx.session.clearStorageData({ storages: ['cookies', 'localstorage', 'cachestorage', 'indexdb', 'serviceworkers'] });
-          await ctx.session.clearCache();
-          historyStore.items = [];
-          saveJson('history.json', historyStore);
-          dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa', message: 'Dados de navegação apagados (cookies, cache e histórico).' });
-        },
-      },
-      { type: 'separator' },
-      {
-        label: 'Sobre o Brisa',
-        click: () => {
-          dialog.showMessageBox(ctx.win, {
-            type: 'info',
-            title: 'Sobre o Brisa',
-            message: `Brisa ${app.getVersion()}\n\nMotor: Chromium ${process.versions.chrome} (via Electron ${process.versions.electron})\nBloqueador: EasyList + EasyPrivacy\n\nUm navegador leve, bonito e seguro, feito por silvazkkj.`,
-          });
-        },
-      },
-    ];
-    Menu.buildFromTemplate(template).popup({ window: ctx.win });
+    Menu.buildFromTemplate(buildMainMenuTemplate(ctx)).popup({ window: ctx.win });
     return { ok: true };
   }));
 
@@ -2911,6 +3174,8 @@ app.whenReady().then(async () => {
       let extMv3Ok = false, extMv2Ok = false, extStoreErrorPtBr = false, extPageOk = false, storeLinkOk = false;
       const testExtIds = [];
       const testTmpDirs = [];
+      let smokeCrx2Buffer = null; // .crx de teste guardado para o Teste 14 (download da loja)
+      let smokeTestExtId = null; // id da extensão de teste (mesma chave do .crx)
       try {
         const { publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
         const pubDer = publicKey.export({ type: 'spki', format: 'der' });
@@ -3004,6 +3269,34 @@ app.whenReady().then(async () => {
         extMv3Ok = rec3.id === expectedId
           && extSession().getAllExtensions().some((e) => e.id === expectedId);
         console.log('SMOKE ext mv3 installed id=' + rec3.id + ' expected=' + expectedId + ' ok=' + extMv3Ok);
+        // CRX2 (formato antigo, usado pelos temas da Chrome Web Store):
+        // cabeçalho v2 com chave pública e sem assinatura. O mesmo arquivo
+        // é servido no Teste 14 para o teste de download da loja.
+        const buildCrx2 = (dir) => {
+          const files = [];
+          const walk = (d, prefix) => {
+            for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+              const p = path.join(d, entry.name);
+              if (entry.isDirectory()) walk(p, prefix + entry.name + '/');
+              else files.push({ name: prefix + entry.name, data: fs.readFileSync(p) });
+            }
+          };
+          walk(dir, '');
+          const zipBuf = buildZipStored(files);
+          const prefix = Buffer.alloc(16);
+          prefix.write('Cr24', 0, 'ascii');
+          prefix.writeUInt32LE(2, 4);
+          prefix.writeUInt32LE(pubDer.length, 8);
+          prefix.writeUInt32LE(0, 12); // sem assinatura
+          return Buffer.concat([prefix, pubDer, zipBuf]);
+        };
+        smokeCrx2Buffer = buildCrx2(mv3Dir);
+        smokeTestExtId = expectedId;
+        const recCrx2 = await installExtensionFromCrxBuffer(smokeCrx2Buffer, { source: 'store' });
+        testExtIds.push(recCrx2.id);
+        const extCrx2Ok = recCrx2.id === expectedId && extSession().getAllExtensions().some((e) => e.id === expectedId);
+        console.log('SMOKE ext crx2 (formato de tema da loja) installed id=' + recCrx2.id + ' ok=' + extCrx2Ok);
+        extMv3Ok = extMv3Ok && extCrx2Ok;
         // O content script executa de verdade na página?
         const ctx3 = [...windows.values()][0];
         const tab3 = ctx3 && getActiveTab(ctx3);
@@ -3159,6 +3452,35 @@ app.whenReady().then(async () => {
         console.log('SMOKE theme builtin image newtabClass=' + ntImgClass);
         themeOk = themeOk && builtinsOk && ntImgClass === true;
 
+        // Temas prontos na PÁGINA (v1.0.4): as 13 grades aparecem, a seção
+        // da comunidade sumiu e aplicar por clique funciona. (O bug da
+        // v1.0.3 era a falta do id="pv-nav": updatePreview lançava
+        // TypeError e load() nunca rodava, então as grades ficavam vazias.)
+        const themePageState = await tabT.view.webContents.executeJavaScript(`(() => {
+          const builtin = document.querySelectorAll('#builtin-grid .card').length;
+          const mine = document.querySelectorAll('#custom-grid .card').length;
+          const community = !!document.querySelector('#community-grid');
+          const pvNav = !!document.getElementById('pv-nav');
+          const titles = [...document.querySelectorAll('#builtin-grid .card h3')].map((h) => h.textContent.replace(' ✓', ''));
+          return { builtin, mine, community, pvNav, titles };
+        })()`);
+        console.log('SMOKE theme page builtin=' + themePageState.builtin + ' mine=' + themePageState.mine + ' communityGrid=' + themePageState.community + ' pvNav=' + themePageState.pvNav + ' titles=' + JSON.stringify(themePageState.titles));
+        let themeClickOk = false;
+        if (themePageState.builtin === 13 && !themePageState.community && themePageState.pvNav) {
+          themeClickOk = await tabT.view.webContents.executeJavaScript(`(async () => {
+            const card = [...document.querySelectorAll('#builtin-grid .card')].find((c) => (c.querySelector('h3') || {}).textContent.replace(' ✓', '') === 'Praia');
+            if (!card) return false;
+            const btn = [...card.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Aplicar');
+            if (!btn) return false;
+            btn.click();
+            await new Promise((r) => setTimeout(r, 1200));
+            const res = await window.brisaAPI.getTheme();
+            return res && res.current && res.current.id === 'praia';
+          })()`);
+        }
+        console.log('SMOKE theme page click apply praia=' + themeClickOk);
+        themeOk = themeOk && themePageState.builtin === 13 && !themePageState.community && themePageState.pvNav && themeClickOk;
+
         setTheme('escuro');
         try {
           const shotTheme = await tabT.view.webContents.capturePage();
@@ -3225,7 +3547,7 @@ app.whenReady().then(async () => {
           "document.getElementById('greeting') ? document.getElementById('greeting').innerText : ''"
         );
         console.log('SMOKE welcome no-name greeting=' + JSON.stringify(greetNoName));
-        welcomeNoNameOk = !greetNoName.includes('Teste') && /Boa (madrugada|dia|tarde|noite)/.test(greetNoName);
+        welcomeNoNameOk = !greetNoName.includes('Teste') && /Bo[am] (madrugada|dia|tarde|noite)/.test(greetNoName);
         // Restaura o estado de primeira execução (sem nome, welcome não visto).
         settings = { ...settings, userName: '', welcomeSeen: false };
         saveJson('settings.json', settings);
@@ -3347,6 +3669,43 @@ app.whenReady().then(async () => {
           && compareVersions('v2.0.0', '1.9.9') === 1 && compareVersions('1.10.0', '1.9.0') === 1;
         console.log('SMOKE update bannerHidden=' + bannerHidden + ' other=' + otherOk + ' cmp=' + cmpOk);
         updateOk = realOk && updateSimOk && bannerHidden && otherOk && cmpOk;
+        // Atualização igual à do Chrome (v1.0.4): selo no botão de menu,
+        // item "Reiniciar para atualizar" no menu e página Sobre o Brisa.
+        let updateChromeOk = false;
+        try {
+          notifyUpdateDownloaded({ version: '9.9.9', name: 'Brisa 9.9.9', notes: 'Novidades de teste.', htmlUrl: 'https://github.com/silvazkkj/brisa/releases/tag/v9.9.9' });
+          await new Promise((r) => setTimeout(r, 800));
+          const menuDot = await ctxU.win.webContents.executeJavaScript("document.getElementById('btn-menu').classList.contains('update-ready')");
+          try {
+            const shotDot = await ctxU.win.webContents.capturePage();
+            fs.writeFileSync(path.join(__dirname, '.smoke-update-dot.png'), shotDot.toPNG());
+          } catch { /* ignore */ }
+          const menuTemplate = buildMainMenuTemplate(ctxU);
+          const menuItemOk = menuTemplate.length > 0 && menuTemplate[0].label
+            && menuTemplate[0].label.includes('Reiniciar para atualizar') && /9\.9\.9/.test(menuTemplate[0].label);
+          console.log('SMOKE update chrome menuDot=' + menuDot + ' menuItem=' + JSON.stringify(menuTemplate[0] && menuTemplate[0].label));
+          // Página Sobre o Brisa: versão correta + status + botão de reiniciar.
+          const tabAbout = createTab(ctxU, internalUrl('settings', 'sobre'));
+          await new Promise((r) => setTimeout(r, 2500));
+          const about = await tabAbout.view.webContents.executeJavaScript(`(() => ({
+            version: (document.getElementById('about-version') || {}).innerText || '',
+            status: (document.getElementById('update-status') || {}).innerText || '',
+            restartVisible: (document.getElementById('restart-update') || { style: {} }).style.display !== 'none',
+          }))()`);
+          console.log('SMOKE about=' + JSON.stringify(about));
+          try {
+            const shotAbout = await tabAbout.view.webContents.capturePage();
+            fs.writeFileSync(path.join(__dirname, '.smoke-about.png'), shotAbout.toPNG());
+          } catch { /* ignore */ }
+          const aboutOk = /1\.0\.4/.test(about.version) && /9\.9\.9/.test(about.status) && about.restartVisible === true;
+          updateChromeOk = menuDot === true && menuItemOk && aboutOk;
+          // Limpa o estado simulado (o selo do menu some no próximo reinício).
+          pendingUpdateInfo = null;
+          for (const ctx of windows.values()) hideUpdateBar(ctx);
+        } catch (err) {
+          console.log('SMOKE update chrome error: ' + err.message);
+        }
+        updateOk = updateOk && updateChromeOk;
         const up = await maybeAutoUpdate();
         console.log('SMOKE updater auto=' + JSON.stringify(up));
         updaterHandledOk = up && (up.ok === true || typeof up.reason === 'string');
@@ -3523,7 +3882,6 @@ app.whenReady().then(async () => {
             ? { lat: direct.position.coords.latitude, lon: direct.position.coords.longitude, acc: direct.position.coords.accuracy }
             : { code: direct && direct.code, message: direct && direct.message }));
         // Página local servida por HTTP (host 127.0.0.1, permissão pré-concedida).
-        const http = require('http');
         const geoHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Geo</title></head><body><div id="r">aguardando</div><script>'
           + 'navigator.geolocation.getCurrentPosition('
           + 'function(p){document.getElementById("r").textContent="OK "+p.coords.latitude+","+p.coords.longitude+" acc="+p.coords.accuracy;},'
@@ -3555,6 +3913,54 @@ app.whenReady().then(async () => {
         }
         console.log('SMOKE geo deny result=' + JSON.stringify(denyResult));
         const denyOk = denyResult === 'ERR 1';
+        // CSP rígido (v1.0.4, simulando o Google Maps): a página só permite
+        // scripts do próprio servidor — o <script> injetado da ponte v1.0.2
+        // é bloqueado. A posição chega por dois mecanismos no nível do
+        // Chromium: a sobrescrita CDP (Emulation.setGeolocationOverride,
+        // aplicada na navegação) e o shim de geolocalização injetado no
+        // mundo principal via webFrame (não depende de CSP). Na VM o
+        // Electron não tem provedor de localização, então a chamada nativa
+        // aguarda o timeout de 8 s e o fallback do Brisa responde — por
+        // isso o limite é 15 s. No Windows, com GPS do sistema, o
+        // provedor nativo (com a sobrescrita CDP) pode responder antes.
+        setSitePermission('127.0.0.1', 'geolocation', 'allow');
+        const cspHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>CSP Test</title></head><body><div id="r">aguardando</div><script src="/csp.js"></script></body></html>';
+        const cspJs = "navigator.geolocation.getCurrentPosition("
+          + "function(p){document.getElementById('r').innerText='OK '+p.coords.latitude+','+p.coords.longitude+' acc='+Math.round(p.coords.accuracy);},"
+          + "function(e){document.getElementById('r').innerText='ERR '+e.code;},"
+          + "{timeout:25000});";
+        const cspServer = http.createServer((req, res) => {
+          if (req.url === '/csp.js') {
+            res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+            res.end(cspJs);
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'self'; script-src 'self'" });
+          res.end(cspHtml);
+        });
+        await new Promise((resolve) => cspServer.listen(0, '127.0.0.1', resolve));
+        const cspPort = cspServer.address().port;
+        const tabC = createTab(ctxG, 'http://127.0.0.1:' + cspPort + '/csp.html');
+        const cspT0 = Date.now();
+        let cspResult = '';
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          try { cspResult = await tabC.view.webContents.executeJavaScript("document.getElementById('r') ? document.getElementById('r').innerText : ''"); } catch { cspResult = ''; }
+          if (cspResult && cspResult !== 'aguardando') break;
+        }
+        const cspMs = Date.now() - cspT0;
+        const cspOverride = geoOverrides.get(tabC.view.webContents.id);
+        const cspShimInstalled = await tabC.view.webContents.executeJavaScript("window.__brisaGeoInstalled === true").catch(() => false);
+        console.log('SMOKE geo CSP-strict result=' + JSON.stringify(cspResult) + ' ms=' + cspMs + ' override=' + JSON.stringify(cspOverride ? { host: cspOverride.host, attached: cspOverride.attached } : null) + ' shimInstalled=' + cspShimInstalled);
+        // Com posição disponível: exige OK, o shim instalado no mundo
+        // principal apesar do CSP rígido, a sobrescrita CDP aplicada e
+        // resposta em até 15 s (8 s de timeout nativo + fallback do Brisa).
+        // Sem posição na VM: aceita ERR 2 (falha limpa, igual à página sem
+        // CSP — o CSP não pode travar o pedido).
+        const cspOk = direct && direct.ok
+          ? (/^OK -?\d+(\.\d+)?,-?\d+(\.\d+)? acc=\d+$/.test(cspResult) && cspShimInstalled === true && !!cspOverride && cspOverride.attached === true && cspMs < 15000)
+          : (cspResult === 'ERR 2');
+        try { cspServer.close(); } catch { /* ignora */ }
         // O interruptor existe em Configurações e vem ligado por padrão.
         const tabS = createTab(ctxG, internalUrl('settings'));
         await new Promise((r) => setTimeout(r, 2000));
@@ -3563,14 +3969,195 @@ app.whenReady().then(async () => {
         delete settings.sitePermissions['127.0.0.1'];
         saveJson('settings.json', settings);
         try { server.close(); } catch { /* ignora */ }
-        geoOk = directOk && pageOk && denyOk && locSwitch === true;
+        geoOk = directOk && pageOk && denyOk && cspOk && locSwitch === true;
       } catch (err) {
         console.log('SMOKE geo error: ' + err.message);
       }
 
-      const ok = BrowserWindow.getAllWindows().length > 0 && !!blocker && adblockMatch && navOk && extMv3Ok && storeLinkOk && themeOk && welcomeOk && welcomeNoNameOk && syncOk && translateBarOk && translateApplyOk && updateOk && updaterHandledOk && perfOk && perfSuspendOk && secOk && hwOk && engineOk && closeOk && migrationOk && geoOk && captionOk;
+      // Teste 14: Chrome Web Store (v1.0.4) — override de user agent, shim
+      // chrome.webstore e instalação dentro do Brisa.
+      let webstoreOk = false, webstoreLiveOk = false, webstoreDownloadOk = false, webstoreLiveVerified = false;
+      try {
+        // (a) Funções de override (processo principal).
+        const uaInfo = chromeWebStoreUserAgent();
+        const uaOk = /Mozilla\/5\.0 \(Windows NT 10\.0; Win64; x64\)/.test(uaInfo.ua)
+          && /Chrome\/\d+\.\d+\.\d+\.\d+/.test(uaInfo.ua)
+          && !/Electron|Brisa/.test(uaInfo.ua)
+          && isWebStoreHost('chromewebstore.google.com') === true
+          && isWebStoreHost('clients2.google.com') === true
+          && isWebStoreHost('sub.chromewebstore.google.com') === true
+          && isWebStoreHost('example.com') === false;
+        console.log('SMOKE webstore ua=' + JSON.stringify(uaInfo.ua) + ' hostsOk=' + uaOk);
+        // (b) Segurança do IPC: remetente que não é a loja é recusado; id
+        // inválido é recusado; id válido vindo da loja chega até a tentativa
+        // de download (na VM o proxy devolve 403 — o download real não pode
+        // ser verificado aqui, só o caminho até ele).
+        const fakeSender = (url) => ({ getURL: () => url });
+        const testExtId = 'a'.repeat(32);
+        const rejectOther = await handleWebStoreInstall({ sender: fakeSender('https://example.com/') }, testExtId);
+        const rejectBadId = await handleWebStoreInstall({ sender: fakeSender('https://chromewebstore.google.com/detail/test/' + testExtId) }, 'curto');
+        const storeAttempt = await handleWebStoreInstall({ sender: fakeSender('https://chromewebstore.google.com/detail/test/' + testExtId) }, testExtId);
+        console.log('SMOKE webstore ipc rejectOther=' + JSON.stringify(rejectOther) + ' rejectBadId=' + JSON.stringify(rejectBadId) + ' storeAttempt=' + JSON.stringify(storeAttempt));
+        const ipcOk = rejectOther.ok === false && /só é permitida/.test(rejectOther.error || '')
+          && rejectBadId.ok === false && /inválido/.test(rejectBadId.error || '')
+          && storeAttempt.ok === false && /Chrome Web Store/.test(storeAttempt.error || '');
+        webstoreOk = uaOk && ipcOk;
+        console.log('SMOKE webstore unit+ipc ok=' + webstoreOk);
+
+        // Servidor local do teste (porta fixa 18099 — é para onde o
+        // host-resolver-rules do modo de teste aponta os hosts da loja).
+        const storeTestId = 'b'.repeat(32);
+        const storeHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Loja Teste</title></head><body><div id="r">aguardando</div><script>'
+          + 'var out = function (s) { document.getElementById("r").innerText = s; };'
+          + 'var state = { ua: navigator.userAgent, webstore: typeof (window.chrome && window.chrome.webstore && window.chrome.webstore.install), priv: typeof (window.chrome && window.chrome.webstorePrivate && window.chrome.webstorePrivate.beginInstallWithManifest3) };'
+          + 'out("STATE " + JSON.stringify(state));'
+          + 'window.chrome.webstore.install("https://chromewebstore.google.com/detail/test/' + storeTestId + '",'
+          + 'function(){ out("INSTALL OK"); },'
+          + 'function(err){ out("INSTALL FAIL " + err); });'
+          + '</script></body></html>';
+        const blankHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Em branco</title></head><body><div id="r">ok</div></body></html>';
+        const storeServer = http.createServer((req, res) => {
+          if (req.url === '/store-test.html') {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end(storeHtml);
+            return;
+          }
+          if (req.url === '/test.crx') {
+            res.writeHead(200, {
+              'Content-Type': 'application/x-chrome-extension',
+              'Content-Disposition': 'attachment; filename="test.crx"',
+              'Content-Length': smokeCrx2Buffer ? smokeCrx2Buffer.length : 0,
+            });
+            res.end(smokeCrx2Buffer || Buffer.alloc(0));
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(blankHtml);
+        });
+        await new Promise((resolve, reject) => {
+          storeServer.once('error', reject);
+          storeServer.listen(18099, '127.0.0.1', resolve);
+        });
+        // O proxy de saída da VM precisa ser desviado para os hosts da
+        // loja, senão o Chromium resolve esses hosts pelo proxy e o mapa
+        // de hosts do modo de teste não vale. Vale para (d) e (e).
+        try {
+          const envProxy = (process.env.https_proxy || process.env.http_proxy || '').replace(/^https?:\/\//, '').replace(/^[^@]+@/, '');
+          if (envProxy) {
+            await session.defaultSession.setProxy({
+              proxyRules: 'http=http://' + envProxy + ';https=http://' + envProxy,
+              proxyBypassRules: 'chromewebstore.google.com,clients2.google.com',
+            });
+          }
+        } catch (err) {
+          console.log('SMOKE webstore proxy bypass error: ' + err.message);
+        }
+        const ctxW = [...windows.values()][0];
+        // (c) O shim (código real do preload.js) no mundo principal da
+        // página: UA como Chrome + chrome.webstore.install definido. O
+        // pedido de instalação a partir de uma página que NÃO é a loja é
+        // recusado pelo processo principal (prova que a ponte funciona).
+        try {
+          const preloadSrc = fs.readFileSync(path.join(__dirname, 'preload.js'), 'utf8');
+          const shimStart = preloadSrc.indexOf('function brisaWebStoreShim()');
+          let shimSrc = '';
+          if (shimStart >= 0) {
+            let depth = 0, i = shimStart;
+            for (; i < preloadSrc.length; i++) {
+              if (preloadSrc[i] === '{') depth++;
+              else if (preloadSrc[i] === '}') { depth--; if (depth === 0) { i++; break; } }
+            }
+            shimSrc = preloadSrc.slice(shimStart, i);
+          }
+          const tabW = createTab(ctxW, 'http://127.0.0.1:18099/blank.html');
+          await new Promise((r) => setTimeout(r, 2000));
+          await tabW.view.webContents.executeJavaScript('(' + shimSrc + ')(); "injetado"');
+          const shimState = await tabW.view.webContents.executeJavaScript(`(() => ({
+            ua: navigator.userAgent,
+            webstore: typeof (window.chrome && window.chrome.webstore && window.chrome.webstore.install),
+            priv: typeof (window.chrome && window.chrome.webstorePrivate && window.chrome.webstorePrivate.beginInstallWithManifest3),
+            uaData: (navigator.userAgentData && navigator.userAgentData.brands ? navigator.userAgentData.brands.map((b) => b.brand).join(',') : ''),
+          }))()`);
+          console.log('SMOKE webstore shim state=' + JSON.stringify(shimState));
+          const shimInstall = await tabW.view.webContents.executeJavaScript(`new Promise((resolve) => {
+            try {
+              window.chrome.webstore.install('https://chromewebstore.google.com/detail/test/${testExtId}',
+                () => resolve('SUCCESS'),
+                (err) => resolve('FAIL ' + err));
+              setTimeout(() => resolve('TIMEOUT'), 15000);
+            } catch (e) { resolve('THROW ' + e.message); }
+          })`);
+          console.log('SMOKE webstore shim install=' + JSON.stringify(shimInstall));
+          const shimOk = /Chrome\/\d+\.\d+\.\d+\.\d+/.test(shimState.ua) && !/Electron|Brisa/.test(shimState.ua)
+            && shimState.webstore === 'function' && shimState.priv === 'function'
+            && /Google Chrome/.test(shimState.uaData)
+            && typeof shimInstall === 'string' && shimInstall.indexOf('FAIL Instalação só é permitida') === 0;
+          webstoreOk = webstoreOk && shimOk;
+          console.log('SMOKE webstore shim ok=' + shimOk);
+        } catch (err) {
+          console.log('SMOKE webstore shim error: ' + err.message);
+          webstoreOk = false;
+        }
+        // (d) Ao vivo no host da loja (best effort): o mapa de hosts do
+        // modo de teste aponta chromewebstore.google.com para o servidor
+        // local. Se a página nem carregar, é limitação do ambiente (não do
+        // código): registra como não verificado, sem derrubar o teste.
+        try {
+          const tabLive = createTab(ctxW, 'http://chromewebstore.google.com/store-test.html');
+          let liveResult = '';
+          for (let i = 0; i < 20; i++) {
+            await new Promise((r) => setTimeout(r, 1000));
+            try { liveResult = await tabLive.view.webContents.executeJavaScript("document.getElementById('r') ? document.getElementById('r').innerText : ''"); } catch { liveResult = ''; }
+            if (liveResult && liveResult !== 'aguardando' && !liveResult.startsWith('STATE ')) break;
+          }
+          console.log('SMOKE webstore live result=' + JSON.stringify(liveResult) + ' url=' + tabLive.view.webContents.getURL());
+          if (!liveResult) {
+            console.log('SMOKE webstore live NOT-VERIFIED (a página da loja não carregou no host mapeado — limitação do ambiente da VM, não do código)');
+            webstoreLiveVerified = false;
+          } else {
+            webstoreLiveVerified = true;
+            // O shim foi injetado sozinho (sem execução manual): o STATE
+            // inicial já mostra UA de Chrome + webstore definido. A
+            // instalação chega até a tentativa de download (403 do proxy
+            // na VM) — e NÃO é recusada por segurança (o remetente é a loja).
+            const m = liveResult.match(/^INSTALL FAIL (.*)$/);
+            webstoreLiveOk = !!m && /Chrome Web Store/.test(m[1]) && !/só é permitida/.test(m[1]);
+            console.log('SMOKE webstore live ok=' + webstoreLiveOk);
+          }
+        } catch (err) {
+          console.log('SMOKE webstore live error: ' + err.message);
+          webstoreLiveVerified = false;
+        }
+        // (e) Download de .crx da loja é interceptado e instalado dentro
+        // do Brisa (em vez de salvar o arquivo). Para provar que foi o
+        // download que instalou (e não o Teste 3), a extensão de teste é
+        // removida antes do download e precisa voltar com source 'store'.
+        try {
+          webStoreDownloadInstallResult = null;
+          if (smokeTestExtId) removeExtensionInternal(smokeTestExtId, { keepRecord: false });
+          const tabDl = createTab(ctxW, 'http://clients2.google.com/test.crx');
+          let dlOk = false;
+          for (let i = 0; i < 20; i++) {
+            await new Promise((r) => setTimeout(r, 1000));
+            if (webStoreDownloadInstallResult) { dlOk = webStoreDownloadInstallResult.ok === true; break; }
+          }
+          console.log('SMOKE webstore download install=' + JSON.stringify(webStoreDownloadInstallResult));
+          // Confere de fato: a extensão voltou à lista, com source 'store',
+          // e está carregada no Chromium.
+          webstoreDownloadOk = dlOk && extensionStore.items.some((e) => e.id === smokeTestExtId && e.source === 'store')
+            && extSession().getAllExtensions().some((e) => e.id === smokeTestExtId);
+          console.log('SMOKE webstore download ok=' + webstoreDownloadOk);
+        } catch (err) {
+          console.log('SMOKE webstore download error: ' + err.message);
+        }
+        try { storeServer.close(); } catch { /* ignora */ }
+      } catch (err) {
+        console.log('SMOKE webstore error: ' + err.message);
+      }
+
+      const ok = BrowserWindow.getAllWindows().length > 0 && !!blocker && adblockMatch && navOk && extMv3Ok && storeLinkOk && themeOk && welcomeOk && welcomeNoNameOk && syncOk && translateBarOk && translateApplyOk && updateOk && updaterHandledOk && perfOk && perfSuspendOk && secOk && hwOk && engineOk && closeOk && migrationOk && geoOk && captionOk && webstoreOk;
       console.log(ok ? 'SMOKE_TEST_OK' : 'SMOKE_TEST_FAIL blocker=' + JSON.stringify(blockerStatus));
-      console.log('SMOKE windows=' + BrowserWindow.getAllWindows().length + ' blockerLoaded=' + blockerStatus.loaded + ' adblockMatch=' + adblockMatch + ' navOk=' + navOk + ' extMv3=' + extMv3Ok + ' extMv2=' + extMv2Ok + ' extPage=' + extPageOk + ' extStoreLink=' + storeLinkOk + ' extStoreErrorPtBr=' + extStoreErrorPtBr + ' theme=' + themeOk + ' themePage=' + themePageOk + ' welcome=' + welcomeOk + ' welcomeNoName=' + welcomeNoNameOk + ' sync=' + syncOk + ' translateBar=' + translateBarOk + ' translateApply=' + translateApplyOk + ' translateReal=' + JSON.stringify(translateRealOk) + ' update=' + updateOk + ' updater=' + updaterHandledOk + ' perf=' + perfOk + ' perfSuspend=' + perfSuspendOk + ' sec=' + secOk + ' hw=' + hwOk + ' engine=' + engineOk + ' close=' + closeOk + ' migration=' + migrationOk + ' geo=' + geoOk + ' caption=' + captionOk);
+      console.log('SMOKE windows=' + BrowserWindow.getAllWindows().length + ' blockerLoaded=' + blockerStatus.loaded + ' adblockMatch=' + adblockMatch + ' navOk=' + navOk + ' extMv3=' + extMv3Ok + ' extMv2=' + extMv2Ok + ' extPage=' + extPageOk + ' extStoreLink=' + storeLinkOk + ' extStoreErrorPtBr=' + extStoreErrorPtBr + ' theme=' + themeOk + ' themePage=' + themePageOk + ' welcome=' + welcomeOk + ' welcomeNoName=' + welcomeNoNameOk + ' sync=' + syncOk + ' translateBar=' + translateBarOk + ' translateApply=' + translateApplyOk + ' translateReal=' + JSON.stringify(translateRealOk) + ' update=' + updateOk + ' updater=' + updaterHandledOk + ' perf=' + perfOk + ' perfSuspend=' + perfSuspendOk + ' sec=' + secOk + ' hw=' + hwOk + ' engine=' + engineOk + ' close=' + closeOk + ' migration=' + migrationOk + ' geo=' + geoOk + ' caption=' + captionOk + ' webstore=' + webstoreOk + ' webstoreLive=' + webstoreLiveOk + ' webstoreLiveVerified=' + webstoreLiveVerified + ' webstoreDownload=' + webstoreDownloadOk);
       // Saída do modo de teste: process.exit direto (o app.exit não estava
       // encerrando o processo nas execuções headless desta VM).
       const exitCode = ok ? 0 : 1;

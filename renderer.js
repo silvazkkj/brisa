@@ -269,9 +269,18 @@ const updateText = $('update-text');
 const updateDownload = $('update-download');
 const updateInstall = $('update-install');
 const updateLater = $('update-later');
-api.onUpdateState((data) => {
+function handleUpdateState(data) {
   if (!data || !data.visible) { updateBar.classList.add('hidden'); return; }
   updateBar.classList.remove('hidden');
+  // Selo de atualização no botão de menu (v1.0.4, como o Chrome): quando a
+  // atualização está baixada e pronta, o selo fica até o reinício — mesmo
+  // que o usuário dispense o aviso (o menu continua com "Reiniciar para
+  // atualizar"). O selo só some ao reiniciar (atualização instalada) ou
+  // quando não há atualização pendente.
+  if (data.state === 'downloaded') {
+    $('btn-menu').classList.add('update-ready');
+    $('btn-menu').title = 'Atualização ' + data.version + ' pronta — reinicie para atualizar';
+  }
   if (data.state === 'downloaded') {
     updateText.textContent = 'Atualização ' + data.version + ' baixada — reinicie o navegador para instalar.';
     updateDownload.classList.add('hidden');
@@ -285,7 +294,8 @@ api.onUpdateState((data) => {
     updateDownload.classList.remove('hidden');
     updateInstall.classList.add('hidden');
   }
-});
+}
+api.onUpdateState(handleUpdateState);
 updateDownload.addEventListener('click', () => api.updateAction('download'));
 updateInstall.addEventListener('click', () => api.updateAction('install'));
 updateLater.addEventListener('click', () => api.updateAction('dismiss'));
@@ -295,6 +305,12 @@ updateLater.addEventListener('click', () => api.updateAction('dismiss'));
   await refreshSettings();
   await refreshBookmarks();
   api.tabsList();
+  // Estado atual da atualização (v1.0.4): se uma atualização já foi
+  // baixada antes desta janela abrir, mostra o aviso e o selo do menu.
+  try {
+    const us = await api.getUpdateState();
+    if (us && us.update) handleUpdateState(us.update);
+  } catch { /* sem estado de atualização */ }
   // Estado inicial do botão maximizar/restaurar.
   try {
     const st = await api.windowGetState();

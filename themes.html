@@ -60,10 +60,6 @@
     <h2>✨ Temas do Brisa</h2>
     <div class="grid" id="builtin-grid"></div>
 
-    <h2>🌍 Temas da comunidade</h2>
-    <p class="sub" style="margin-bottom:12px;">Feitos por quem usa o Brisa. Clique em instalar para usar.</p>
-    <div class="grid" id="community-grid"></div>
-
     <h2>👤 Meus temas</h2>
     <div class="grid" id="custom-grid"></div>
 
@@ -101,7 +97,7 @@
             <div class="pv-tab" id="pv-tab1">Nova guia</div>
             <div class="pv-tab" id="pv-tab2">YouTube</div>
           </div>
-          <div class="pv-nav">
+          <div class="pv-nav" id="pv-nav">
             <span>‹</span><span>›</span><span>⟳</span>
             <div class="pv-addr" id="pv-addr">🔒 brisa://nova-guia</div>
           </div>
@@ -186,45 +182,56 @@
     }
 
     function updatePreview() {
+      // Cada elemento é guardado antes de usar: se um id sumir do HTML, a
+      // prévia só fica incompleta em vez de travar o script inteiro (foi o
+      // bug da v1.0.3 — faltava id="pv-nav" e load() nunca rodava).
+      const set = (id, prop, value) => { const el = $(id); if (el) el.style[prop] = value; };
       const p = $('preview');
+      if (!p) return;
       p.style.background = draft.background;
       p.style.color = draft.text;
-      $('pv-tab1').style.background = draft.surface2;
-      $('pv-tab1').style.color = draft.text;
-      $('pv-tab2').style.background = draft.surface;
-      $('pv-tab2').style.color = draft.textDim;
-      $('pv-nav').style.background = draft.surface;
-      $('pv-addr').style.background = draft.surface2;
-      $('pv-addr').style.color = draft.textDim;
-      $('pv-body').style.background = draft.background;
-      $('pv-title').style.color = draft.text;
-      $('pv-text').style.color = draft.textDim;
-      $('pv-card').style.background = draft.surface;
-      $('pv-card').style.border = '1px solid ' + draft.border;
-      $('pv-card').style.color = draft.text;
-      $('pv-btn').style.background = 'linear-gradient(135deg, ' + draft.accent + ', ' + draft.accent2 + ')';
+      set('pv-tab1', 'background', draft.surface2);
+      set('pv-tab1', 'color', draft.text);
+      set('pv-tab2', 'background', draft.surface);
+      set('pv-tab2', 'color', draft.textDim);
+      set('pv-nav', 'background', draft.surface);
+      set('pv-addr', 'background', draft.surface2);
+      set('pv-addr', 'color', draft.textDim);
+      set('pv-body', 'background', draft.background);
+      set('pv-title', 'color', draft.text);
+      set('pv-text', 'color', draft.textDim);
+      set('pv-card', 'background', draft.surface);
+      set('pv-card', 'border', '1px solid ' + draft.border);
+      set('pv-card', 'color', draft.text);
+      set('pv-btn', 'background', 'linear-gradient(135deg, ' + draft.accent + ', ' + draft.accent2 + ')');
       // Imagem de fundo na prévia: aparece no corpo (nova guia) e, com um
       // véu da cor de fundo, no topo (abas + navegação) — igual ao navegador.
       const pvBody = $('pv-body');
       const pvTabs = p.querySelector('.pv-tabs');
       const pvNav = $('pv-nav');
       if (draft.backgroundImage) {
-        pvBody.style.backgroundImage = 'linear-gradient(' + hexToRgba(draft.background, 0.25) + ', ' + hexToRgba(draft.background, 0.45) + '), url(' + draft.backgroundImage + ')';
-        pvBody.style.backgroundSize = 'cover';
-        pvBody.style.backgroundPosition = 'center';
+        if (pvBody) {
+          pvBody.style.backgroundImage = 'linear-gradient(' + hexToRgba(draft.background, 0.25) + ', ' + hexToRgba(draft.background, 0.45) + '), url(' + draft.backgroundImage + ')';
+          pvBody.style.backgroundSize = 'cover';
+          pvBody.style.backgroundPosition = 'center';
+        }
         const topBg = 'linear-gradient(' + hexToRgba(draft.background, 0.78) + ', ' + hexToRgba(draft.background, 0.78) + '), url(' + draft.backgroundImage + ')';
-        pvTabs.style.backgroundImage = topBg;
-        pvTabs.style.backgroundSize = 'cover';
-        pvTabs.style.backgroundPosition = 'center top';
-        pvNav.style.backgroundImage = topBg;
-        pvNav.style.backgroundSize = 'cover';
-        pvNav.style.backgroundPosition = 'center top';
-        $('pv-tab1').style.background = 'transparent';
-        $('pv-tab2').style.background = 'transparent';
+        if (pvTabs) {
+          pvTabs.style.backgroundImage = topBg;
+          pvTabs.style.backgroundSize = 'cover';
+          pvTabs.style.backgroundPosition = 'center top';
+        }
+        if (pvNav) {
+          pvNav.style.backgroundImage = topBg;
+          pvNav.style.backgroundSize = 'cover';
+          pvNav.style.backgroundPosition = 'center top';
+        }
+        set('pv-tab1', 'background', 'transparent');
+        set('pv-tab2', 'background', 'transparent');
       } else {
-        pvBody.style.backgroundImage = '';
-        pvTabs.style.backgroundImage = '';
-        pvNav.style.backgroundImage = '';
+        if (pvBody) pvBody.style.backgroundImage = '';
+        if (pvTabs) pvTabs.style.backgroundImage = '';
+        if (pvNav) pvNav.style.backgroundImage = '';
       }
     }
 
@@ -333,12 +340,8 @@
       if (theme.id !== currentId) {
         const apply = document.createElement('button');
         apply.className = 'btn small';
-        apply.textContent = theme.source === 'comunidade' ? 'Instalar e aplicar' : 'Aplicar';
+        apply.textContent = 'Aplicar';
         apply.addEventListener('click', async () => {
-          if (theme.source === 'comunidade') {
-            const saved = await api.saveCustomTheme(theme);
-            if (!saved || !saved.ok) { setStatus('Não foi possível instalar: ' + (saved && saved.error), true); return; }
-          }
           const res = await api.setTheme(theme.id);
           if (res && res.ok) { setStatus('Tema "' + theme.name + '" aplicado ✓'); load(); }
         });
@@ -379,13 +382,16 @@
 
     async function load() {
       if (!api) return;
-      const res = await api.getTheme();
-      if (!res || !res.ok) return;
-      currentId = res.current.id;
-      allThemes = res.themes || [];
-      renderGrid($('builtin-grid'), allThemes.filter((t) => t.source === 'brisa'));
-      renderGrid($('community-grid'), allThemes.filter((t) => t.source === 'comunidade'));
-      renderGrid($('custom-grid'), allThemes.filter((t) => t.source === 'meu'));
+      try {
+        const res = await api.getTheme();
+        if (!res || !res.ok) return;
+        currentId = res.current.id;
+        allThemes = res.themes || [];
+        renderGrid($('builtin-grid'), allThemes.filter((t) => t.source === 'brisa'));
+        renderGrid($('custom-grid'), allThemes.filter((t) => t.source === 'meu'));
+      } catch (err) {
+        setStatus('Não foi possível carregar os temas: ' + err.message, true);
+      }
     }
 
     function draftTheme() {
@@ -426,7 +432,7 @@
       const saved = await api.saveCustomTheme(theme);
       if (!saved || !saved.ok) { setStatus('Não foi possível salvar: ' + (saved && saved.error), true); return; }
       const res = await api.exportTheme(theme.id);
-      if (res && res.ok) { setStatus('Tema exportado para ' + res.filePath + ' ✓ Envie o arquivo para a comunidade!'); load(); }
+      if (res && res.ok) { setStatus('Tema exportado para ' + res.filePath + ' ✓ Compartilhe o arquivo com quem quiser!'); load(); }
       else if (res && res.error !== 'cancelado') setStatus('Não foi possível exportar: ' + res.error, true);
     });
 

@@ -7,7 +7,7 @@
  */
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 if (typeof location !== 'undefined' && location.protocol === 'file:') {
   contextBridge.exposeInMainWorld('brisaAPI', {
@@ -100,6 +100,7 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
     checkUpdates: () => ipcRenderer.invoke('check-updates'),
     updateAction: (action) => ipcRenderer.invoke('update-action', action),
     onUpdateState: (cb) => ipcRenderer.on('update-state', (_e, data) => cb(data)),
+    getUpdateState: () => ipcRenderer.invoke('update-state-get'),
 
     // Aba de Desempenho
     performanceGet: () => ipcRenderer.invoke('performance-get'),
@@ -140,9 +141,27 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
 //     (localização aproximada por rede, no processo principal); se o usuário
 //     negar a permissão, o erro é repassado sem fallback.
 // Limite honesto: páginas com CSP rígido (script-src sem 'unsafe-inline')
-// bloqueiam o <script> injetado — nelas vale o provedor nativo.
+// bloqueiam o <script> injetado — por isso a v1.0.4 também injeta via
+// webFrame.executeJavaScriptInIsolatedWorld(0, ...) (mundo principal, sem
+// depender de CSP). Sem provedor nativo (caso da VM), a chamada nativa
+// aguarda até o timeout de 8 s e o fallback do Brisa responde; no Windows,
+// com GPS do sistema, o provedor nativo pode responder antes.
 contextBridge.exposeInMainWorld('__brisaGeo', {
   getPosition: () => ipcRenderer.invoke('geolocation-get-position'),
+});
+
+// --- Chrome Web Store: instalação dentro do Brisa (v1.0.4) -----------------
+// A loja só mostra o botão "Adicionar ao Chrome"/"Usar no Chrome" quando
+// reconhece o navegador como Chrome (ver o override de user agent no
+// processo principal). O botão em si chama chrome.webstore.install /
+// chrome.webstorePrivate — APIs que só existem no Chrome. O Brisa define
+// essas APIs aqui, no MUNDO PRINCIPAL da página da loja, e o clique vira
+// uma instalação real dentro do Brisa (download do .crx + loadExtension).
+// A ponte __brisaWebStore é exposta para todas as páginas (como a
+// __brisaGeo), mas o processo principal só aceita pedidos vindos da
+// própria Chrome Web Store — qualquer outro site é recusado.
+contextBridge.exposeInMainWorld('__brisaWebStore', {
+  installExtension: (id) => ipcRenderer.invoke('webstore-install-extension', id),
 });
 
 // Roda NO MUNDO PRINCIPAL da página (via <script> injetado): por isso só usa
@@ -270,6 +289,14 @@ function brisaGeolocationOverride() {
 (function injectBrisaGeolocation() {
   try {
     var src = '(' + brisaGeolocationOverride.toString() + ')();';
+    // Método 1 (v1.0.4): mundo principal via webFrame — NÃO depende de
+    // CSP, então funciona até em páginas com script-src rígido (ex.:
+    // Google Maps). É o que entrega a posição nessas páginas.
+    try {
+      webFrame.executeJavaScriptInIsolatedWorld(0, [{ code: src }]);
+    } catch (e) { /* cai para o método 2 */ }
+    // Método 2: <script> injetado (mesmo padrão de antes). Páginas com
+    // CSP rígido bloqueiam este método — por isso o método 1 existe.
     var done = false;
     var inject = function () {
       if (done) return;
@@ -294,4 +321,135 @@ function brisaGeolocationOverride() {
     } catch (e) { /* sem observer: vale o fallback abaixo */ }
     document.addEventListener('DOMContentLoaded', inject, { once: true });
   } catch (e) { /* sem injeção: vale o nativo */ }
+})();
+
+// Roda NO MUNDO PRINCIPAL da página da Chrome Web Store: por isso só usa
+// globais da página (window, navigator, Promise, ...) e a ponte
+// __brisaWebStore. Não referencia nada do preload — a função é serializada
+// com toString(). A versão do Chrome é lida do próprio user agent do
+// Electron (que já traz "Chrome/<versão>"), então nunca fica desatualizada.
+// Define: navigator.userAgent e navigator.userAgentData como Chrome,
+// chrome.webstore.install(url, success, failure) e
+// chrome.webstorePrivate (beginInstallWithManifest3 / install), que o
+// botão "Adicionar ao Chrome"/"Usar no Chrome" usa para extensões E temas
+// (temas da loja também são .crx).
+function brisaWebStoreShim() {
+  try {
+    if (window.__brisaWebStoreInstalled) return;
+    var m = /Chrome\/([0-9.]+)/.exec(navigator.userAgent || '');
+    var chromeVersion = m ? m[1] : '141.0.0.0';
+    var major = chromeVersion.split('.')[0] || '141';
+    var CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/' + chromeVersion + ' Safari/537.36';
+
+    // navigator.userAgent como Chrome (a loja também lê o UA em JS).
+    try {
+      Object.defineProperty(window.navigator, 'userAgent', {
+        get: function () { return CHROME_UA; },
+        configurable: true,
+      });
+    } catch (e) { /* mantém o UA original */ }
+    // Client Hints (navigator.userAgentData) como Chrome.
+    try {
+      var brands = [
+        { brand: 'Google Chrome', version: major },
+        { brand: 'Chromium', version: major },
+        { brand: 'Not-A.Brand', version: '24' },
+      ];
+      var uaData = {
+        brands: brands,
+        mobile: false,
+        platform: 'Windows',
+        getHighEntropyValues: function () {
+          return Promise.resolve({ brands: brands, mobile: false, platform: 'Windows', platformVersion: '15.0.0', architecture: 'x86', bitness: '64', model: '', uaFullVersion: chromeVersion });
+        },
+      };
+      Object.defineProperty(window.navigator, 'userAgentData', {
+        get: function () { return uaData; },
+        configurable: true,
+      });
+    } catch (e) { /* sem Client Hints */ }
+
+    function extractId(url) {
+      var mm = String(url || '').match(/\/([a-z]{32})(?:[/?#]|$)/);
+      return mm ? mm[1] : null;
+    }
+    function installById(id, success, failure) {
+      var fail = function (msg) { if (typeof failure === 'function') { try { failure(msg); } catch (e) {} } };
+      var bridge = window.__brisaWebStore;
+      if (!id || !/^[a-z]{32}$/.test(id)) { fail('Não foi possível identificar a extensão.'); return; }
+      if (!bridge || typeof bridge.installExtension !== 'function') { fail('A instalação não está disponível neste navegador.'); return; }
+      bridge.installExtension(id).then(function (res) {
+        if (res && res.ok) { if (typeof success === 'function') { try { success(); } catch (e) {} } }
+        else fail((res && res.error) || 'Não foi possível instalar a extensão.');
+      }).catch(function (err) { fail(String((err && err.message) || err)); });
+    }
+    function installByUrl(url, success, failure) {
+      installById(extractId(url), success, failure);
+    }
+    function installPrivate(arg, callback) {
+      var id = null;
+      if (typeof arg === 'string') id = extractId(arg) || (/^[a-z]{32}$/.test(arg) ? arg : null);
+      else if (arg && typeof arg === 'object') id = arg.id || extractId(arg.url || arg.updateUrl || '');
+      installById(id, function () { if (typeof callback === 'function') { try { callback(''); } catch (e) {} } },
+        function (msg) { if (typeof callback === 'function') { try { callback(msg || 'erro'); } catch (e) {} } });
+    }
+    try {
+      var chromeObj = window.chrome;
+      if (!chromeObj || typeof chromeObj !== 'object') chromeObj = {};
+      chromeObj.webstore = {
+        install: function (url, success, failure) { installByUrl(url, success, failure); },
+      };
+      chromeObj.webstorePrivate = {
+        install: installPrivate,
+        beginInstallWithManifest3: installPrivate,
+        getBrowserLogin: function (cb) { if (typeof cb === 'function') { try { cb(''); } catch (e) {} } },
+        isInIncognitoMode: function (cb) { if (typeof cb === 'function') { try { cb(false); } catch (e) {} } },
+      };
+      if (window.chrome !== chromeObj) {
+        try { Object.defineProperty(window, 'chrome', { value: chromeObj, configurable: true }); }
+        catch (e) {
+          try { window.chrome.webstore = chromeObj.webstore; window.chrome.webstorePrivate = chromeObj.webstorePrivate; } catch (e2) {}
+        }
+      }
+    } catch (e) { /* sem chrome.webstore: o botão da loja fica inativo */ }
+    window.__brisaWebStoreInstalled = true;
+  } catch (e) { /* sem shim: a loja pode mostrar o banner */ }
+}
+
+// Injeta o shim da Web Store (v1.0.4) só nas páginas da loja.
+(function injectBrisaWebStore() {
+  try {
+    var host = (typeof location !== 'undefined' && location.hostname) || '';
+    var isStore = host === 'chromewebstore.google.com' || host.endsWith('.chromewebstore.google.com')
+      || host === 'clients2.google.com' || host.endsWith('.clients2.google.com');
+    if (!isStore) return;
+    var src = '(' + brisaWebStoreShim.toString() + ')();';
+    // Método 1: mundo principal via webFrame (não depende de CSP).
+    try {
+      webFrame.executeJavaScriptInIsolatedWorld(0, [{ code: src }]);
+    } catch (e) { /* cai para o método 2 */ }
+    // Método 2: <script> injetado (mesmo padrão da geolocalização).
+    var done = false;
+    var inject = function () {
+      if (done) return;
+      var root = document.documentElement || document.head || document.body;
+      if (!root) return;
+      done = true;
+      try {
+        var el = document.createElement('script');
+        el.textContent = src;
+        root.appendChild(el);
+        el.remove();
+      } catch (e) { /* sem injeção */ }
+    };
+    if (document.documentElement) { inject(); return; }
+    try {
+      var obs = new MutationObserver(function () {
+        inject();
+        if (done && obs) obs.disconnect();
+      });
+      obs.observe(document, { childList: true });
+    } catch (e) { /* sem observer: vale o fallback abaixo */ }
+    document.addEventListener('DOMContentLoaded', inject, { once: true });
+  } catch (e) { /* sem shim: a loja pode mostrar o banner */ }
 })();

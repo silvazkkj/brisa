@@ -17,8 +17,8 @@ Um navegador de internet **bonito, leve e seguro**, feito com Electron (motor **
 - **⤓ Downloads** — gerenciador com progresso e atalho para a pasta
 - **🏠 Nova guia bonita** — relógio, saudação, pesquisa e atalhos
 - **👋 Boas-vindas** — na primeira execução o Brisa pergunta como você quer ser chamado e usa o nome na saudação da nova guia (opcional — dá para pular; sem nome, a saudação aparece sem nome; dá para mudar depois em Configurações → Seu nome)
-- **🧩 Loja de Extensões** — instale extensões da Chrome Web Store com um clique (uBlock Origin, Dark Reader, SponsorBlock, Return YouTube Dislike, Video Speed Controller e Bitwarden), ou instale um arquivo `.crx` / uma pasta descompactada; ative, desative e remova em `brisa://extensions`
-- **🎨 Loja de Temas** — temas prontos (Claro, Escuro, Oceano, Floresta, Pôr do Sol, Roxo Neon, Café) e temas da comunidade, com construtor para criar o seu próprio tema e compartilhar como arquivo `.brisa-theme`; acesse em `brisa://themes`
+- **🧩 Loja de Extensões** — instale extensões da Chrome Web Store com um clique (uBlock Origin, Dark Reader, SponsorBlock, Return YouTube Dislike, Video Speed Controller e Bitwarden), ou instale um arquivo `.crx` / uma pasta descompactada; ative, desative e remova em `brisa://extensions`. Dá também para instalar **qualquer extensão ou tema direto da Chrome Web Store** (o botão "Adicionar ao Chrome" funciona dentro do Brisa).
+- **🎨 Loja de Temas** — 13 temas prontos (Claro, Escuro, Oceano, Floresta, Pôr do Sol, Roxo Neon, Café, Rosa e Meia-Noite, e mais 4 com imagem de fundo: Natureza, Cidade à Noite, Praia e Abstrato), com construtor para criar o seu próprio tema e compartilhar como arquivo `.brisa-theme`; acesse em `brisa://themes`
 - **⚙️ Configurações** — mecanismo de pesquisa, tema claro/escuro, bloqueador, HTTPS e limpeza de dados
 - **☁️ Sincronização pelo Google Drive** — entre com o Google na primeira execução (ou depois, em Configurações) e o histórico e os favoritos fazem backup no seu Google Drive para restaurar em outro computador. Não é o Chrome Sync (ele só existe no Chrome oficial)
 - **🌐 Tradução de páginas** — quando a página está em outro idioma, o Brisa oferece traduzir para o seu idioma, com botão "Mostrar original" e opção "Sempre traduzir"
@@ -45,15 +45,9 @@ Abra em `brisa://themes`, pelo atalho na nova guia, no menu (☰) ou nas Configu
 - **Temas prontos**: Claro, Escuro, Oceano, Floresta, Pôr do Sol, Roxo Neon, Café, Rosa e Meia-Noite — e mais 4 com imagem de fundo: Natureza, Cidade à Noite, Praia e Abstrato. Um clique aplica na hora em toda a interface (barra de ferramentas, abas e páginas internas) e a imagem aparece na nova guia e no topo do navegador.
 - **Migração para o tema claro (v1.0.2)**: quem atualizou a partir da v1.0.0 e nunca escolheu um tema passa para o tema claro (estilo Chrome) uma única vez na inicialização — a barra do topo fica clara como a do Chrome. Quem já escolheu um tema (inclusive o Escuro) continua com o dele para sempre.
 - **Botões da janela (v1.0.2)**: minimizar, maximizar e fechar seguem o tema — claros no tema claro, escuros só no tema escuro, como no Chrome. O Brisa usa janela sem barra de título nativa: os botões são o overlay do Windows sobre a faixa de abas, com a cor definida pelo tema a cada troca. *Limite honesto: os botões em si são desenhados pelo Windows; a cor do fundo e dos ícones é a que o Brisa define — a confirmação visual final é no PC com Windows.*
-- **Temas da comunidade**: temas feitos por quem usa o Brisa, instalados com um clique. Os arquivos ficam em `assets/themes/`.
 - **Criar meu tema**: construtor com nome, autor, seletores de cor e prévia ao vivo. Dá para escolher uma **imagem de fundo** do computador (a foto é reduzida para no máximo 1920 px e comprimida, aparece na nova guia e no topo do navegador, e pode ser removida depois). O tema é salvo no seu Brisa e pode ser **exportado como arquivo `.brisa-theme`** (JSON, com a imagem junto) para compartilhar, ou **importado** de um arquivo recebido de alguém.
 
-### Como contribuir com um tema
-
-1. Abra a Loja de Temas (`brisa://themes`) e monte o seu tema no construtor **"Criar meu tema"**.
-2. Clique em **Exportar .brisa-theme** e salve o arquivo (ex.: `meu-tema.brisa-theme`).
-3. Envie o arquivo no repositório do GitHub: abra um **Pull Request** colocando o arquivo na pasta `assets/themes/` (o nome do arquivo deve ser o id do tema, ex.: `meu-tema.json`, com o conteúdo JSON do tema).
-4. Depois de aprovado, seu tema aparece na galeria **"Temas da comunidade"** para todo mundo instalar com um clique. 🎉
+> ℹ️ Na v1.0.4 a seção "Temas da comunidade" foi removida da loja: a loja fica só com os temas prontos do Brisa, "Meus temas" e o construtor. Quem já tinha um tema da comunidade aplicado não perde o tema — ele passa a ser um tema próprio ("Meus temas") e continua funcionando.
 
 Formato do tema (JSON):
 
@@ -104,7 +98,7 @@ Quando você abre uma página em outro idioma, o Brisa mostra uma barra no topo:
 
 ## 🔄 Atualizações
 
-O Brisa verifica se há versão nova ao abrir (com um pequeno atraso) e a cada 6 horas, consultando as Releases do GitHub (`silvazkkj/brisa`). Sem internet, não há aviso; o mesmo aviso não aparece mais de uma vez por dia para a mesma versão. Também há o botão **Verificar atualizações** em Configurações.
+O Brisa verifica se há versão nova ao abrir (com um pequeno atraso) e a cada 6 horas, consultando as Releases do GitHub (`silvazkkj/brisa`). Sem internet, não há aviso; o mesmo aviso não aparece mais de uma vez por dia para a mesma versão. Também há o botão **Verificar atualizações** em **Configurações → Sobre o Brisa**, que mostra a versão atual, o status da atualização e o botão **Reiniciar para atualizar** quando a atualização já foi baixada — igual ao Chrome. Quando há atualização pronta, o botão de menu (☰) também ganha um selo verde e o menu mostra **Reiniciar para atualizar** no topo.
 
 - **Versão portátil:** quando há versão nova, aparece um aviso no topo com o botão **Baixar atualização**, que abre a página da release. Atualizar é baixar o zip novo e extrair por cima da pasta antiga.
 - **Versão instalada (NSIS):** com a opção **Atualizar o Brisa automaticamente** ligada (padrão), o navegador baixa a nova versão em segundo plano sozinho (via `electron-updater`) e a instala ao reiniciar — sem baixar nada manualmente. Quando o download termina, aparece o botão **Reiniciar e instalar**.
@@ -130,7 +124,7 @@ Tudo reunido em **Configurações → Segurança**.
 - **🔐 DNS seguro (DoH)** (desligado por padrão): usa `app.configureHostResolver` do Electron para resolver endereços de forma criptografada, com provedor **Cloudflare** ou **Google** selecionável. Vale a partir da próxima navegação, sem precisar reiniciar.
 - **⬇️ Proteção de downloads** (ligada por padrão): antes de baixar arquivos potencialmente perigosos (`.exe`, `.msi`, `.scr`, `.bat`, `.ps1`, `.jar`, `.apk` e outros), o Brisa pergunta se você quer baixar mesmo assim.
 - **📷 Permissões por site**: quando um site pede câmera, microfone ou localização, o Brisa pergunta (Permitir/Bloquear) com a opção **Lembrar desta decisão para este site**. As decisões ficam salvas e podem ser apagadas em Configurações → Permissões por site.
-- **📍 Acesso à localização (GPS)** (ligado por padrão): quando um site pede sua localização, o Brisa usa o GPS do sistema quando disponível; sem ele, usa uma localização aproximada (nível de cidade) pela rede, para o `navigator.geolocation` responder de verdade em vez de ficar sem resposta. Dá para desligar tudo em Configurações → Segurança. *Limite honesto: a posição por rede é aproximada (cidade, não rua); a precisão de GPS depende do GPS do Windows no PC.*
+- **📍 Acesso à localização (GPS)** (ligado por padrão): quando um site pede sua localização, o Brisa usa o GPS do sistema quando disponível; sem ele, usa uma localização aproximada (nível de cidade) pela rede, para o `navigator.geolocation` responder de verdade em vez de ficar sem resposta. A posição é aplicada no nível do Chromium (v1.0.4), então funciona até em páginas com CSP rígido, como o Google Maps. Dá para desligar tudo em Configurações → Segurança. *Limite honesto: a posição por rede é aproximada (cidade, não rua); a precisão de GPS depende do GPS do Windows no PC.*
 - **🧹 Limpar dados ao sair** (desligada por padrão): apaga cookies e histórico sempre que o navegador é fechado.
 
 ## 🚀 Como rodar (Windows)

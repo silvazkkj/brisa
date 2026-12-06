@@ -1,4 +1,4 @@
-; Instalador do Brisa 1.0.3 — NSIS 3.09, compilado no Linux com makensis
+; Instalador do Brisa 1.0.4 — NSIS 3.09, compilado no Linux com makensis
 ; Instalacao por usuario em %LOCALAPPDATA%\Programs\Brisa (sem admin),
 ; compativel com o electron-updater (atualizacao automatica do Brisa).
 
@@ -6,7 +6,7 @@
 !include "FileFunc.nsh"
 
 !define APP_NAME "Brisa"
-!define APP_VERSION "1.0.3"
+!define APP_VERSION "1.0.4"
 !define APP_PUBLISHER "silvazkkj"
 !define APP_URL "https://github.com/silvazkkj/brisa"
 !define APP_EXE "Brisa.exe"
@@ -14,12 +14,12 @@
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brisa"
 
 Name "${APP_NAME} ${APP_VERSION}"
-OutFile "dist\Brisa Setup 1.0.3.exe"
+OutFile "dist\Brisa Setup 1.0.4.exe"
 InstallDir "${INSTALL_DIR}"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
 
-VIProductVersion "1.0.3.0"
+VIProductVersion "1.0.4.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
@@ -50,8 +50,63 @@ SetDatablockOptimize on
 
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
+; --- Brisa em execução? (v1.0.4) -------------------------------------------
+; Sem esta verificação, instalar com o navegador aberto falha com "Erro ao
+; abrir o arquivo pra gravação: Brisa.exe", porque o Windows trava o .exe
+; em execução. Detecta o processo com Toolhelp32Snapshot (kernel32, sem
+; plugins externos) e pede para fechar, com tentar de novo / cancelar.
+; Retorna 1 em $0 se houver um processo Brisa.exe rodando, senão 0.
+Function IsBrisaRunning
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $0 0
+  System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) i .r1'
+  StrCmp $1 -1 done
+  ; PROCESSENTRY32W (NSIS Unicode): 556 bytes, szExeFile (WCHAR[260]) no offset 36.
+  System::Call '*(&l556) i .r2'
+  System::Call '*$2(i 556)'
+  System::Call 'kernel32::Process32FirstW(i r1, i r2) i .r3'
+  StrCmp $3 0 close
+  loop:
+    System::Call '*$2(&i4, &i4, &i4, &i4, &i4, &i4, &i4, &i4, &i4, &t260 .r4)'
+    StrCmp $4 "${APP_EXE}" found
+    System::Call 'kernel32::Process32NextW(i r1, i r2) i .r3'
+    StrCmp $3 0 close
+    Goto loop
+  found:
+    StrCpy $0 1
+  close:
+    System::Call 'kernel32::CloseHandle(i r1)'
+  done:
+    System::Free $2
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+FunctionEnd
+
+; Pede para fechar o Brisa se estiver aberto; tentar de novo volta a
+; verificar, cancelar aborta a instalação.
+Function CheckBrisaNotRunning
+  checkRunning:
+    Call IsBrisaRunning
+    StrCmp $0 0 notRunning
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "O Brisa está em execução.$\r$\n$\r$\nFeche o navegador antes de continuar (feche todas as janelas do Brisa) e clique em Tentar de novo." IDRETRY checkRunning
+    Abort "Instalação cancelada: o Brisa estava em execução."
+  notRunning:
+FunctionEnd
+
+Function .onInit
+  Call CheckBrisaNotRunning
+FunctionEnd
+
 Section "Brisa" SecBrisa
   SectionIn RO
+  ; Verifica de novo aqui: o usuário pode ter aberto o Brisa enquanto
+  ; passava pelas páginas do assistente.
+  Call CheckBrisaNotRunning
   SetShellVarContext current
   SetOutPath "$INSTDIR"
   File /r "dist\win-unpacked\*.*"

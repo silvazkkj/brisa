@@ -181,10 +181,16 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="sobre">
       <div class="row">
-        <div><h2>🔄 Atualizações</h2><p id="update-status">O Brisa verifica novas versões ao abrir e avisa quando há uma disponível.</p></div>
-        <button class="btn" id="check-updates">Verificar atualizações</button>
+        <div><h2>ℹ️ Sobre o Brisa</h2><p id="about-version">Carregando...</p></div>
+      </div>
+      <div class="row">
+        <div><h2>🔄 Atualização</h2><p id="update-status">O Brisa verifica novas versões ao abrir e avisa quando há uma disponível.</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <button class="btn" id="check-updates">Verificar atualizações</button>
+          <button class="btn" id="restart-update" style="display:none">Reiniciar para atualizar</button>
+        </div>
       </div>
       <div class="row">
         <div><h2>Atualizar o Brisa automaticamente</h2><p>Baixa a nova versão em segundo plano e a instala ao reiniciar. Só funciona com o instalador; na versão portátil, use o botão de baixar da nova versão.</p></div>
@@ -237,11 +243,34 @@
       updateGoogleStatus();
       $('version').innerHTML =
         '<b>Brisa ' + (res.version || '1.0.0') + '</b><br>' +
-        'Motor: Chromium atualizado (via Electron)<br>' +
+        'Motor: Chromium ' + (res.engine && res.engine.chrome ? res.engine.chrome : 'atualizado') + ' (via Electron ' + (res.engine && res.engine.electron ? res.engine.electron : '') + ')<br>' +
         'Bloqueador: ' + (res.blocker.loaded ? ((s.adblock ? 'ligado — ' : 'desligado (motor pronto) — ') + res.blocker.lists.join(', ')) : 'indisponível (' + (res.blocker.error || 'sem conexão') + ')') + '<br>' +
         'Feito por silvazkkj 💜';
+      // Sobre o Brisa (v1.0.4): versão + status da atualização, como o Chrome.
+      $('about-version').textContent = 'Brisa ' + (res.version || '1.0.0')
+        + ' • Chromium ' + (res.engine && res.engine.chrome ? res.engine.chrome : '—')
+        + ' • Electron ' + (res.engine && res.engine.electron ? res.engine.electron : '—')
+        + ' • Bloqueador EasyList + EasyPrivacy';
+      // Se uma atualização já foi baixada antes desta página abrir, mostra
+      // o status e o botão "Reiniciar para atualizar" logo de cara.
+      if (api.getUpdateState) {
+        try {
+          const us = await api.getUpdateState();
+          if (us && us.update && us.update.state === 'downloaded') {
+            $('update-status').textContent = 'Atualização ' + us.update.version + ' baixada — reinicie o navegador para instalar.';
+            $('restart-update').style.display = '';
+          } else if (us && us.update && (us.update.state === 'available' || us.update.state === 'downloading')) {
+            $('update-status').textContent = 'Nova versão ' + us.update.version + ' disponível — baixando em segundo plano...';
+          }
+        } catch { /* sem estado de atualização */ }
+      }
       const t = await api.getTheme();
       if (t && t.ok && t.current) $('current-theme').textContent = t.current.name;
+      // Aberto pelo menu "Sobre o Brisa": rola até a seção.
+      if (location.hash === '#sobre') {
+        const sobre = $('sobre');
+        if (sobre) sobre.scrollIntoView();
+      }
     }
 
     async function save(patch, msg) {
@@ -333,14 +362,34 @@
     $('check-updates').addEventListener('click', async () => {
       const btn = $('check-updates');
       btn.disabled = true;
-      $('update-status').textContent = 'Verificando...';
+      $('update-status').textContent = 'Verificando atualizações...';
       const res = await api.checkUpdates();
       btn.disabled = false;
       if (res && res.update) $('update-status').textContent = 'Nova versão ' + res.version + ' disponível — veja o aviso no topo do navegador.';
-      else if (res && res.ok) $('update-status').textContent = 'Você já está na versão mais recente ✓';
+      else if (res && res.ok) { $('update-status').textContent = 'Brisa atualizado ✓ Você já está na versão mais recente.'; $('restart-update').style.display = 'none'; }
       else if (res && res.reason === 'no-releases') $('update-status').textContent = 'Ainda não há nenhuma versão publicada.';
       else $('update-status').textContent = 'Não foi possível verificar agora (sem internet?). Tente mais tarde.';
     });
+    // "Reiniciar para atualizar" (v1.0.4, como o Chrome): aparece quando a
+    // atualização já foi baixada e está pronta.
+    $('restart-update').addEventListener('click', async () => { await api.updateAction('install'); });
+    if (api.onUpdateState) {
+      api.onUpdateState((data) => {
+        if (!data) return;
+        if (data.state === 'downloaded') {
+          $('update-status').textContent = 'Atualização ' + data.version + ' baixada — reinicie o navegador para instalar.';
+          $('restart-update').style.display = '';
+        } else if (data.state === 'downloading') {
+          $('update-status').textContent = 'Nova versão ' + data.version + ' disponível — baixando em segundo plano...';
+          $('restart-update').style.display = 'none';
+        } else if (data.state === 'available') {
+          $('update-status').textContent = 'Atualização ' + data.version + ' disponível — o download começa em segundo plano.';
+          $('restart-update').style.display = 'none';
+        }
+        // Quando o aviso é dispensado (visible === false), o botão de
+        // reiniciar continua visível: a atualização segue pronta, como no Chrome.
+      });
+    }
 
     $('hwaccel').addEventListener('change', (e) => {
       save({ hardwareAcceleration: e.target.checked }, 'Preferência salva ✓');

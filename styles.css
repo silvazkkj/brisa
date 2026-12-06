@@ -103,9 +103,15 @@ body.light #btn-close:hover { background: #e81123; color: #fff; }
 /* ---------- Linha de navegação ---------- */
 #navbar { height: 56px; display: flex; align-items: center; gap: 6px; padding: 0 10px; }
 .nav-group { display: flex; gap: 2px; flex-shrink: 0; }
-.nav-btn { width: 34px; height: 34px; border-radius: 50%; font-size: 18px; line-height: 1; color: var(--text-dim); }
+.nav-btn { width: 34px; height: 34px; border-radius: 50%; font-size: 18px; line-height: 1; color: var(--text-dim); position: relative; }
 .nav-btn:hover { color: var(--text); }
 #btn-bookmark.bookmarked { color: #fbbf24; }
+/* Selo de atualização no botão de menu (v1.0.4, como o Chrome): ponto
+   verde quando há atualização baixada e pronta para instalar. */
+#btn-menu.update-ready::after {
+  content: ""; position: absolute; top: 1px; right: 1px; width: 9px; height: 9px;
+  border-radius: 50%; background: #34a853; border: 2px solid var(--bg-2);
+}
 
 #address-wrap {
   flex: 1; display: flex; align-items: center; gap: 7px; height: 38px;
