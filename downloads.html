@@ -39,16 +39,21 @@
   <script>
     const api = window.brisaAPI;
     function fmt(bytes) {
-      if (!bytes) return '';
+      if (!bytes && bytes !== 0) return '';
       if (bytes < 1024) return bytes + ' B';
       if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
       return (bytes / 1048576).toFixed(1) + ' MB';
     }
+    function fmtSpeed(bps) {
+      if (!bps) return '';
+      return ' • ' + fmt(bps) + '/s';
+    }
     function stateLabel(d) {
       if (d.state === 'completed') return 'Concluído ✓';
       if (d.state === 'cancelled') return 'Cancelado';
-      if (d.state === 'interrupted') return 'Interrompido';
-      return 'Baixando... ' + fmt(d.receivedBytes) + (d.totalBytes ? ' de ' + fmt(d.totalBytes) : '');
+      if (d.state === 'interrupted') return 'Interrompido — o servidor pode não aceitar retomada';
+      if (d.state === 'paused') return 'Pausado — ' + fmt(d.receivedBytes) + (d.totalBytes ? ' de ' + fmt(d.totalBytes) : '');
+      return 'Baixando... ' + fmt(d.receivedBytes) + (d.totalBytes ? ' de ' + fmt(d.totalBytes) : '') + fmtSpeed(d.speedBytesPerSec);
     }
     function render(items) {
       const list = document.getElementById('list');
@@ -66,12 +71,45 @@
         state.textContent = stateLabel(d);
         top.append(name, state);
         div.appendChild(top);
-        if (d.state === 'progressing') {
+        if (d.state === 'progressing' || d.state === 'paused') {
           const bar = document.createElement('div'); bar.className = 'bar';
           const fill = document.createElement('i');
           fill.style.width = d.totalBytes ? Math.min(100, Math.round((d.receivedBytes / d.totalBytes) * 100)) + '%' : '8%';
           bar.appendChild(fill);
           div.appendChild(bar);
+          // Pausa/retomada (v1.0.6, lote 6): o DownloadItem do Electron
+          // retoma com Range quando o servidor aceita; quando não aceita,
+          // recomeça do zero (o processo principal avisa nesse caso).
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;gap:8px;margin-top:10px';
+          if (d.state === 'progressing') {
+            const pause = document.createElement('button');
+            pause.className = 'btn';
+            pause.textContent = '⏸ Pausar';
+            pause.addEventListener('click', async () => {
+              const r = await api.downloadPause(d.id);
+              if (!r || !r.ok) alert('Não foi possível pausar: ' + ((r && r.error) || ''));
+              load();
+            });
+            row.appendChild(pause);
+          }
+          if (d.state === 'paused' || d.state === 'interrupted') {
+            const resume = document.createElement('button');
+            resume.className = 'btn';
+            resume.textContent = '▶ Retomar';
+            resume.addEventListener('click', async () => {
+              const r = await api.downloadResume(d.id);
+              if (!r || !r.ok) alert('Não foi possível retomar: ' + ((r && r.error) || '') + ' — o download pode recomeçar do zero.');
+              load();
+            });
+            row.appendChild(resume);
+          }
+          const cancel = document.createElement('button');
+          cancel.className = 'btn';
+          cancel.textContent = '✕ Cancelar';
+          cancel.addEventListener('click', async () => { await api.downloadCancel(d.id); load(); });
+          row.appendChild(cancel);
+          div.appendChild(row);
         }
         if (d.state === 'completed') {
           const open = document.createElement('button');

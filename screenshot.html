@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Editar captura — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; min-height: 100vh; display: flex; flex-direction: column; }
+  #toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #1a1d27; border-bottom: 1px solid #2c3040; flex-wrap: wrap; }
+  #toolbar h1 { font-size: 15px; margin-right: 8px; }
+  .tool { background: #232736; color: #eef0f6; border: 1px solid #2c3040; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .tool:hover { background: #2a2f42; }
+  .tool.active { background: #7c5cff; border-color: #7c5cff; color: #fff; }
+  .tool.primary { background: linear-gradient(135deg, #7c5cff, #22d3ee); border: none; color: #fff; font-weight: 600; }
+  #color { width: 34px; height: 30px; border: none; background: none; cursor: pointer; padding: 0; }
+  #stage { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 20px; }
+  #wrap { position: relative; line-height: 0; }
+  #img { max-width: 100%; display: block; }
+  #cv { position: absolute; inset: 0; cursor: crosshair; }
+  #status { padding: 8px 14px; font-size: 13px; color: #9aa3b2; }
+  #text-input { position: absolute; display: none; background: #fff; color: #111; border: 2px solid #7c5cff; border-radius: 6px; padding: 4px 8px; font-size: 15px; font-family: inherit; z-index: 5; }
+</style>
+</head>
+<body>
+  <div id="toolbar">
+    <h1>✏️ Editar captura</h1>
+    <button class="tool active" data-tool="arrow">↗ Seta</button>
+    <button class="tool" data-tool="circle">◯ Círculo</button>
+    <button class="tool" data-tool="text">T Texto</button>
+    <input type="color" id="color" value="#ff3b30" title="Cor da anotação">
+    <button class="tool" id="undo">↩ Desfazer</button>
+    <button class="tool" id="clear">🗑 Limpar anotações</button>
+    <span style="flex:1"></span>
+    <button class="tool" id="copy">📋 Copiar</button>
+    <button class="tool primary" id="save">💾 Salvar PNG</button>
+  </div>
+  <div id="stage">
+    <div id="wrap">
+      <img id="img" alt="Captura">
+      <canvas id="cv"></canvas>
+      <input id="text-input" type="text" placeholder="Digite o texto e aperte Enter" maxlength="120">
+    </div>
+  </div>
+  <div id="status">Arraste sobre a imagem para desenhar. Seta, círculo ou texto — depois salve em PNG ou copie.</div>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    const img = document.getElementById('img');
+    const cv = document.getElementById('cv');
+    const ctx = cv.getContext('2d');
+    const wrap = document.getElementById('wrap');
+    const textInput = document.getElementById('text-input');
+    const statusEl = document.getElementById('status');
+    const id = (location.hash || '').slice(1);
+    let tool = 'arrow';
+    let color = '#ff3b30';
+    let shapes = []; // {type, x1,y1,x2,y2, text, color}
+    let drawing = null;
+    let imgDataUrl = '';
+
+    function drawAll() {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      for (const s of shapes) {
+        ctx.strokeStyle = s.color;
+        ctx.fillStyle = s.color;
+        if (s.type === 'arrow') drawArrow(s.x1, s.y1, s.x2, s.y2);
+        else if (s.type === 'circle') {
+          const rx = Math.abs(s.x2 - s.x1) / 2, ry = Math.abs(s.y2 - s.y1) / 2;
+          ctx.beginPath();
+          ctx.ellipse((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2, Math.max(rx, 4), Math.max(ry, 4), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (s.type === 'text') {
+          ctx.font = 'bold 20px "Segoe UI", sans-serif';
+          ctx.fillText(s.text, s.x1, s.y1);
+        }
+      }
+      if (drawing) {
+        ctx.strokeStyle = color; ctx.fillStyle = color;
+        if (drawing.type === 'arrow') drawArrow(drawing.x1, drawing.y1, drawing.x2, drawing.y2);
+        else if (drawing.type === 'circle') {
+          const rx = Math.abs(drawing.x2 - drawing.x1) / 2, ry = Math.abs(drawing.y2 - drawing.y1) / 2;
+          ctx.beginPath();
+          ctx.ellipse((drawing.x1 + drawing.x2) / 2, (drawing.y1 + drawing.y2) / 2, Math.max(rx, 4), Math.max(ry, 4), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    }
+    function drawArrow(x1, y1, x2, y2) {
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const head = 16;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 7), y2 - head * Math.sin(angle - Math.PI / 7));
+      ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 7), y2 - head * Math.sin(angle + Math.PI / 7));
+      ctx.closePath();
+      ctx.fill();
+    }
+    function pos(e) {
+      const r = cv.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * (cv.width / r.width), y: (e.clientY - r.top) * (cv.height / r.height) };
+    }
+    cv.addEventListener('mousedown', (e) => {
+      const p = pos(e);
+      if (tool === 'text') {
+        textInput.style.display = 'block';
+        textInput.style.left = (p.x * (cv.getBoundingClientRect().width / cv.width)) + 'px';
+        textInput.style.top = (p.y * (cv.getBoundingClientRect().height / cv.height)) + 'px';
+        textInput.dataset.x = p.x; textInput.dataset.y = p.y;
+        textInput.value = '';
+        textInput.focus();
+        return;
+      }
+      drawing = { type: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color };
+    });
+    cv.addEventListener('mousemove', (e) => {
+      if (!drawing) return;
+      const p = pos(e);
+      drawing.x2 = p.x; drawing.y2 = p.y;
+      drawAll();
+    });
+    cv.addEventListener('mouseup', () => {
+      if (!drawing) return;
+      if (Math.hypot(drawing.x2 - drawing.x1, drawing.y2 - drawing.y1) > 6) shapes.push(drawing);
+      drawing = null;
+      drawAll();
+    });
+    textInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && textInput.value.trim()) {
+        shapes.push({ type: 'text', x1: +textInput.dataset.x, y1: +textInput.dataset.y, text: textInput.value.trim(), color });
+        textInput.style.display = 'none';
+        drawAll();
+      } else if (e.key === 'Escape') { textInput.style.display = 'none'; }
+    });
+    document.querySelectorAll('[data-tool]').forEach((b) => {
+      b.addEventListener('click', () => {
+        tool = b.dataset.tool;
+        document.querySelectorAll('[data-tool]').forEach((x) => x.classList.toggle('active', x === b));
+      });
+    });
+    document.getElementById('color').addEventListener('input', (e) => { color = e.target.value; });
+    document.getElementById('undo').addEventListener('click', () => { shapes.pop(); drawAll(); });
+    document.getElementById('clear').addEventListener('click', () => { shapes = []; drawAll(); });
+    function mergedDataUrl() {
+      const out = document.createElement('canvas');
+      out.width = img.naturalWidth; out.height = img.naturalHeight;
+      const octx = out.getContext('2d');
+      octx.drawImage(img, 0, 0);
+      octx.drawImage(cv, 0, 0);
+      return out.toDataURL('image/png');
+    }
+    document.getElementById('save').addEventListener('click', async () => {
+      statusEl.textContent = 'Salvando...';
+      const res = await api.screenshotSave(mergedDataUrl());
+      statusEl.textContent = res && res.ok ? 'Captura salva em ' + res.savePath + ' ✓' : 'Não foi possível salvar: ' + ((res && res.error) || 'erro');
+    });
+    document.getElementById('copy').addEventListener('click', async () => {
+      const res = await api.screenshotCopy(mergedDataUrl());
+      statusEl.textContent = res && res.ok ? 'Imagem copiada — cole onde quiser ✓' : 'Não foi possível copiar: ' + ((res && res.error) || 'erro');
+    });
+    (async () => {
+      const res = await api.screenshotGet(id);
+      if (!res || !res.ok) { statusEl.textContent = 'Não foi possível carregar a captura (expirou?). Faça outra captura.'; return; }
+      imgDataUrl = res.dataUrl;
+      img.onload = () => {
+        cv.width = img.naturalWidth;
+        cv.height = img.naturalHeight;
+        cv.style.width = img.clientWidth + 'px';
+        cv.style.height = img.clientHeight + 'px';
+        drawAll();
+      };
+      img.src = imgDataUrl;
+    })();
+  </script>
+</body>
+</html>

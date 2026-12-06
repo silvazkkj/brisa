@@ -1,68 +1,15 @@
 {
   "author": "silvazkkj",
-  "build": {
-    "appId": "com.silvazkkj.brisa",
-    "files": [
-      "*.js",
-      "*.html",
-      "*.css",
-      "assets/**/*",
-      "!assets/media-generation-*",
-      "package.json"
-    ],
-    "nsis": {
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "installerHeader": "assets/installer-header.bmp",
-      "installerHeaderIcon": "assets/icon.ico",
-      "installerIcon": "assets/icon.ico",
-      "installerLanguages": [
-        "pt_BR"
-      ],
-      "installerSidebar": "assets/installer-sidebar.bmp",
-      "oneClick": false,
-      "shortcutName": "Brisa"
-    },
-    "productName": "Brisa",
-    "publish": [
-      {
-        "owner": "silvazkkj",
-        "provider": "github",
-        "repo": "brisa"
-      }
-    ],
-    "win": {
-      "icon": "assets/icon.ico",
-      "target": "nsis"
-    }
-  },
   "dependencies": {
     "@cliqz/adblocker-electron": "^1.34.0",
     "electron-updater": "^6.8.11",
+    "jsqr": "1.4.0",
+    "pdfjs-dist": "3.11.174",
     "qrcode": "^1.5.4"
   },
   "description": "Brisa — navegador de internet leve, bonito e seguro, baseado em Chromium (Electron), com bloqueador de anúncios e rastreadores integrado.",
-  "devDependencies": {
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0"
-  },
-  "keywords": [
-    "browser",
-    "brisa",
-    "navegador",
-    "electron",
-    "chromium",
-    "adblock"
-  ],
   "license": "MIT",
   "main": "main.js",
   "name": "brisa",
-  "scripts": {
-    "dist": "electron-builder --win",
-    "pack": "electron-builder --win --dir",
-    "start": "electron .",
-    "trim": "node scripts/trim-package.js"
-  },
-  "version": "1.0.5"
+  "version": "1.0.6"
 }

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Abas verticais — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #f2f3f7); color: var(--text, #1c1e26); display: flex; flex-direction: column; font-size: 12.5px; user-select: none; }
+  #head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px; flex-shrink: 0; }
+  #head .t { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--text-dim, #5d6474); flex: 1; }
+  .hbtn { width: 26px; height: 26px; border-radius: 7px; border: none; background: none; font-size: 14px; cursor: pointer; color: var(--text, #1c1e26); font-family: inherit; }
+  .hbtn:hover { background: var(--hover, #e4e7f0); }
+  #list { flex: 1; overflow-y: auto; padding: 2px 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+  .tab { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 8px; cursor: pointer; border-left: 3px solid transparent; min-height: 32px; }
+  .tab:hover { background: var(--hover, #e4e7f0); }
+  .tab.active { background: var(--bg-2, #fff); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .tab .ico { flex-shrink: 0; font-size: 13px; }
+  .tab .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab .x { width: 18px; height: 18px; border-radius: 50%; border: none; background: none; font-size: 12px; cursor: pointer; color: var(--text-dim, #5d6474); flex-shrink: 0; }
+  .tab .x:hover { background: #ff5c5c; color: #fff; }
+  .group { display: flex; align-items: center; gap: 6px; padding: 6px 8px 2px; font-size: 11.5px; font-weight: 700; color: #fff; border-radius: 7px; cursor: pointer; }
+  .group .dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.9); flex-shrink: 0; }
+  .group .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.collapsed .tab .title, body.collapsed .tab .x, body.collapsed .group .nm, body.collapsed #head .t { display: none; }
+  body.collapsed .tab { justify-content: center; padding: 7px 4px; }
+  body.collapsed .group { justify-content: center; }
+  #resize { position: absolute; top: 0; right: 0; width: 5px; height: 100%; cursor: ew-resize; }
+  #resize:hover { background: rgba(124,92,255,.4); }
+  #newtab { margin: 0 6px 8px; padding: 8px; border-radius: 8px; border: 1px dashed var(--border, #d8dbe6); background: none; font-size: 13px; cursor: pointer; color: var(--text, #1c1e26); font-family: inherit; flex-shrink: 0; }
+  #newtab:hover { background: var(--hover, #e4e7f0); }
+</style>
+</head>
+<body>
+  <div id="head">
+    <span class="t">Abas</span>
+    <button class="hbtn" id="btn-collapse" title="Recolher (só ícones)">◀</button>
+  </div>
+  <div id="list"></div>
+  <button id="newtab">＋ Nova aba</button>
+  <div id="resize" title="Arrastar para ajustar a largura"></div>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    let collapsed = false;
+    let state = { tabs: [], activeTabId: null, groups: [] };
+    const GROUP_COLORS = ['#7c5cff', '#0891b2', '#34a853', '#f59e0b', '#ef4444', '#ec4899', '#64748b'];
+    function render() {
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      const groupById = new Map((state.groups || []).map((g) => [g.id, g]));
+      const byGroup = new Map();
+      const ungrouped = [];
+      for (const t of state.tabs) {
+        if (t.groupId && groupById.has(t.groupId)) {
+          if (!byGroup.has(t.groupId)) byGroup.set(t.groupId, []);
+          byGroup.get(t.groupId).push(t);
+        } else ungrouped.push(t);
+      }
+      const addTab = (t, group) => {
+        const el = document.createElement('div');
+        el.className = 'tab' + (t.id === state.activeTabId ? ' active' : '');
+        if (group) el.style.borderLeftColor = group.color;
+        const ico = document.createElement('span'); ico.className = 'ico'; ico.textContent = t.loading ? '◌' : '🌐';
+        const title = document.createElement('span'); title.className = 'title'; title.textContent = t.title || 'Nova guia';
+        const x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.title = 'Fechar guia';
+        x.addEventListener('click', (e) => { e.stopPropagation(); api.closeTab(t.id); });
+        el.append(ico, title, x);
+        el.title = (t.title || 'Nova guia') + (t.url ? '\n' + t.url : '');
+        el.addEventListener('click', () => api.activateTab(t.id));
+        el.addEventListener('auxclick', (e) => { if (e.button === 1) api.closeTab(t.id); });
+        list.appendChild(el);
+      };
+      for (const g of state.groups || []) {
+        const chip = document.createElement('div');
+        chip.className = 'group';
+        chip.style.background = g.color;
+        const dot = document.createElement('span'); dot.className = 'dot';
+        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = (g.collapsed ? '▸ ' : '▾ ') + g.name;
+        chip.append(dot, nm);
+        chip.addEventListener('click', () => api.tabGroupToggle(g.id));
+        list.appendChild(chip);
+        if (!g.collapsed) for (const t of byGroup.get(g.id) || []) addTab(t, g);
+      }
+      for (const t of ungrouped) addTab(t, null);
+    }
+    api.onTabsUpdate((data) => {
+      state.tabs = data.tabs || [];
+      state.activeTabId = data.activeTabId;
+      state.groups = data.groups || [];
+      render();
+    });
+    document.getElementById('newtab').addEventListener('click', () => api.newTab());
+    document.getElementById('btn-collapse').addEventListener('click', async () => {
+      collapsed = !collapsed;
+      document.body.classList.toggle('collapsed', collapsed);
+      document.getElementById('btn-collapse').textContent = collapsed ? '▶' : '◀';
+      if (api && api.vtabsSetCollapsed) await api.vtabsSetCollapsed(collapsed);
+    });
+    const resize = document.getElementById('resize');
+    let dragging = false;
+    resize.addEventListener('mousedown', (e) => { dragging = true; e.preventDefault(); });
+    document.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const w = Math.max(48, Math.min(400, e.clientX));
+      if (api && api.vtabsSetWidth) api.vtabsSetWidth(w);
+    });
+    document.addEventListener('mouseup', () => { dragging = false; });
+    (async () => {
+      try {
+        const res = await api.getSettings();
+        if (res && res.ok) {
+          collapsed = !!res.settings.verticalTabsCollapsed;
+          document.body.classList.toggle('collapsed', collapsed);
+          document.getElementById('btn-collapse').textContent = collapsed ? '▶' : '◀';
+        }
+      } catch {}
+      api.tabsList();
+    })();
+  </script>
+</body>
+</html>

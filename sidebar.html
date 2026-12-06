@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Barra lateral — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #f2f3f7); color: var(--text, #1c1e26); }
+  #rail { width: 48px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; background: var(--bg-2, #fff); border-right: 1px solid var(--border, #d8dbe6); }
+  .rail-btn { width: 38px; height: 38px; border-radius: 10px; border: none; background: none; font-size: 19px; cursor: pointer; color: var(--text, #1c1e26); font-family: inherit; }
+  .rail-btn:hover { background: var(--hover, #e4e7f0); }
+  .rail-btn.active { background: rgba(124,92,255,.18); }
+  .rail-btn.close { margin-top: auto; font-size: 15px; }
+  #panel { flex: 1; min-width: 0; position: relative; display: none; }
+  #panel.open { display: block; }
+  #panel-head { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: var(--bg-2, #fff); border-bottom: 1px solid var(--border, #d8dbe6); font-size: 12.5px; font-weight: 600; }
+  #panel-head .x { margin-left: auto; border: none; background: none; font-size: 14px; cursor: pointer; color: var(--text-dim, #5d6474); }
+  webview { position: absolute; inset: 34px 0 0 0; width: 100%; height: calc(100% - 34px); border: none; background: #fff; }
+  webview.hidden { display: none; }
+  #resize { width: 5px; cursor: ew-resize; flex-shrink: 0; background: transparent; }
+  #resize:hover { background: rgba(124,92,255,.4); }
+  #empty { position: absolute; inset: 34px 0 0 0; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--text-dim, #5d6474); font-size: 13px; padding: 16px; }
+</style>
+</head>
+<body>
+  <div id="rail">
+    <button class="rail-btn" id="btn-whatsapp" title="WhatsApp Web">💬</button>
+    <button class="rail-btn" id="btn-instagram" title="Instagram">📸</button>
+    <button class="rail-btn" id="btn-music" title="Música (YouTube Music)">🎵</button>
+    <button class="rail-btn close" id="btn-close" title="Fechar barra lateral">✕</button>
+  </div>
+  <div id="panel">
+    <div id="panel-head"><span id="panel-title">WhatsApp</span><button class="x" id="panel-close" title="Fechar painel">✕</button></div>
+    <webview id="wv-whatsapp" src="https://web.whatsapp.com" partition="persist:brisa-sidebar" allowpopups></webview>
+    <webview id="wv-instagram" src="https://www.instagram.com" class="hidden" partition="persist:brisa-sidebar" allowpopups></webview>
+    <webview id="wv-music" src="https://music.youtube.com" class="hidden" partition="persist:brisa-sidebar" allowpopups></webview>
+    <div id="empty">Escolha WhatsApp, Instagram ou Música na lateral.</div>
+  </div>
+  <div id="resize" title="Arrastar para redimensionar"></div>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    const panels = {
+      whatsapp: { btn: 'btn-whatsapp', view: 'wv-whatsapp', title: 'WhatsApp Web' },
+      instagram: { btn: 'btn-instagram', view: 'wv-instagram', title: 'Instagram' },
+      music: { btn: 'btn-music', view: 'wv-music', title: 'Música — YouTube Music' },
+    };
+    let current = null;
+    function openPanel(key) {
+      current = key;
+      document.getElementById('panel').classList.add('open');
+      document.getElementById('empty').style.display = 'none';
+      for (const [k, p] of Object.entries(panels)) {
+        document.getElementById(p.btn).classList.toggle('active', k === key);
+        document.getElementById(p.view).classList.toggle('hidden', k !== key);
+      }
+      document.getElementById('panel-title').textContent = panels[key].title;
+      if (api && api.sidebarPanel) api.sidebarPanel(key);
+    }
+    function closePanel() {
+      current = null;
+      document.getElementById('panel').classList.remove('open');
+      document.getElementById('empty').style.display = '';
+      for (const p of Object.values(panels)) {
+        document.getElementById(p.btn).classList.remove('active');
+        document.getElementById(p.view).classList.add('hidden');
+      }
+      if (api && api.sidebarPanel) api.sidebarPanel(null);
+    }
+    for (const key of Object.keys(panels)) {
+      document.getElementById(panels[key].btn).addEventListener('click', () => {
+        if (current === key) closePanel(); else openPanel(key);
+      });
+    }
+    document.getElementById('panel-close').addEventListener('click', closePanel);
+    document.getElementById('btn-close').addEventListener('click', () => { if (api && api.sidebarToggle) api.sidebarToggle(false); });
+    // Redimensionar: arrastar a borda direita.
+    const resize = document.getElementById('resize');
+    let dragging = false;
+    resize.addEventListener('mousedown', (e) => { dragging = true; e.preventDefault(); });
+    document.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const w = Math.max(280, Math.min(600, e.clientX - 48));
+      if (api && api.sidebarSetWidth) api.sidebarSetWidth(w + 48);
+    });
+    document.addEventListener('mouseup', () => { dragging = false; });
+  </script>
+</body>
+</html>

@@ -34,19 +34,91 @@
       </div>
 
       <div id="address-wrap">
-        <span id="security-icon" title="Conexão segura">🔒</span>
+        <span id="security-icon" title="Conexão segura — clique para ver o selo de segurança">🔒</span>
         <input id="address" type="text" placeholder="Pesquise ou digite um endereço" spellcheck="false" autocomplete="off">
         <span id="loading-spinner" class="hidden" title="Carregando...">◌</span>
         <button id="btn-reader" class="icon-btn hidden" title="Modo de leitura — ler só o texto do artigo">📖</button>
+        <button id="btn-media" class="icon-btn hidden" title="Baixar vídeo desta página">⬇️</button>
+        <button id="btn-pip" class="icon-btn hidden" title="Vídeo flutuante (Picture-in-Picture)">⧉</button>
+        <button id="btn-tts" class="icon-btn hidden" title="Ler a página em voz alta">🔊</button>
+        <button id="btn-reading" class="icon-btn hidden" title="Salvar na lista de leitura">🔖</button>
+        <button id="btn-notes" class="icon-btn hidden" title="Notas deste site">📝<span id="notes-dot" class="dot hidden">•</span></button>
+        <button id="btn-share" class="icon-btn hidden" title="Compartilhar esta página">↗</button>
         <button id="btn-shield" class="icon-btn" title="Bloqueador de anúncios">🛡️ <span id="blocked-count" class="badge hidden">0</span></button>
+        <div id="omnibox-suggest" class="hidden"></div>
       </div>
 
+      <!-- Barra limpa (v1.0.6): os botões das funções novas ficam escondidos
+           por padrão — só o essencial aparece (voltar, avançar, recarregar,
+           início, endereço, escudo e menu ☰). O usuário escolhe os extras em
+           Configurações → "Barra de ferramentas" (settings.toolbarButtons);
+           o renderer mostra/esconde cada um. Os botões continuam no DOM para
+           o menu ☰ poder acioná-los por clique programático. -->
       <div class="nav-group">
-        <button id="btn-bookmark" class="nav-btn" title="Adicionar aos favoritos (Ctrl+D)">☆</button>
-        <button id="btn-downloads" class="nav-btn" title="Downloads">⤓</button>
-        <button id="btn-profile" class="nav-btn profile-btn" title="Perfil — trocar de perfil">👤</button>
+        <button id="btn-sidebar" class="nav-btn hidden" title="Barra lateral (WhatsApp, Instagram, música)">▤</button>
+        <button id="btn-dark" class="nav-btn hidden" title="Modo escuro forçado para este site">🌙</button>
+        <button id="btn-vpn" class="nav-btn vpn-btn hidden" title="VPN — clique para ver o status">VPN</button>
+        <button id="btn-workspace" class="nav-btn hidden" title="Workspaces — trocar de área">💼</button>
+        <button id="btn-focus" class="nav-btn hidden" title="Modo de foco (Pomodoro)">🍅</button>
+        <button id="btn-split" class="nav-btn hidden" title="Dividir tela (Ctrl+Shift+S)">⬌</button>
+        <button id="btn-panic" class="nav-btn hidden" title="Botão de pânico — esconder as abas (Ctrl+Shift+P)">🚨</button>
+        <button id="btn-mic" class="nav-btn hidden" title="Comandos de voz — diga “Brisa, abre o YouTube”">🎤</button>
+        <button id="btn-bookmark" class="nav-btn hidden" title="Adicionar aos favoritos (Ctrl+D)">☆</button>
+        <button id="btn-downloads" class="nav-btn hidden" title="Downloads">⤓</button>
+        <button id="btn-profile" class="nav-btn profile-btn hidden" title="Perfil — trocar de perfil">👤</button>
         <button id="btn-menu" class="nav-btn" title="Menu">☰</button>
       </div>
+    </div>
+
+    <!-- Barra de leitura em voz alta (lote 2) -->
+    <div id="tts-bar" class="hidden">
+      <span>🔊 Lendo a página em voz alta</span>
+      <button id="tts-play" class="bar-btn primary">▶ Ouvir</button>
+      <button id="tts-pause" class="bar-btn">⏸ Pausar</button>
+      <button id="tts-stop" class="bar-btn">⏹ Parar</button>
+      <label>Velocidade <select id="tts-rate"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></label>
+    </div>
+
+    <!-- Barra de busca na página (lote 10) -->
+    <div id="find-bar" class="hidden">
+      <input id="find-input" type="text" placeholder="Buscar na página..." spellcheck="false">
+      <span id="find-count"></span>
+      <button id="find-prev" class="bar-btn" title="Anterior (Shift+Enter)">↑</button>
+      <button id="find-next" class="bar-btn" title="Próxima (Enter)">↓</button>
+      <button id="find-close" class="bar-btn" title="Fechar (Esc)">✕</button>
+    </div>
+
+    <!-- Painel de download de vídeo (lote 2) -->
+    <div id="media-panel" class="panel hidden"></div>
+
+    <!-- Painel de notas do site (lote 4) -->
+    <div id="notes-panel" class="panel hidden">
+      <div class="panel-title">📝 Nota deste site</div>
+      <textarea id="notes-text" rows="4" placeholder="Escreva uma anotação grudada nesta página..."></textarea>
+      <div class="panel-actions">
+        <button id="notes-save" class="bar-btn primary">Salvar nota</button>
+        <button id="notes-delete" class="bar-btn">Excluir</button>
+        <button id="notes-all" class="bar-btn">Ver todas as notas</button>
+      </div>
+    </div>
+
+    <!-- Menu de compartilhamento (lote 6) -->
+    <div id="share-menu" class="panel hidden">
+      <button id="share-wa" class="panel-item">💬 Compartilhar no WhatsApp</button>
+      <button id="share-ig" class="panel-item">📸 Compartilhar no Instagram (copia o link)</button>
+      <button id="share-copy" class="panel-item">🔗 Copiar link da página</button>
+    </div>
+
+    <!-- Menu de workspaces (lote 5) -->
+    <div id="workspace-menu" class="panel hidden"></div>
+
+    <!-- Selo de segurança do site (lote 7) -->
+    <div id="security-dialog" class="panel hidden"></div>
+
+    <!-- Alerta de mineração de cripto (lote 6) -->
+    <div id="miner-bar" class="hidden">
+      <span id="miner-text"></span>
+      <button id="miner-close" class="bar-btn">Entendi</button>
     </div>
 
     <!-- Barra de tradução (só aparece quando a página está em outro idioma) -->

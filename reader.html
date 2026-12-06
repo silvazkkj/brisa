@@ -37,6 +37,11 @@
   <div class="toolbar">
     <button id="btn-back" title="Voltar à página original">← Voltar à página</button>
     <span class="title">📖 Modo de leitura</span>
+    <select id="font-select" title="Fonte — OpenDyslexic ajuda quem tem dislexia">
+      <option value="serif">Serifa (padrão)</option>
+      <option value="sans">Sem serifa</option>
+      <option value="dyslexic">OpenDyslexic (acessível)</option>
+    </select>
     <button id="btn-smaller" title="Diminuir a fonte">A−</button>
     <button id="btn-bigger" title="Aumentar a fonte">A+</button>
     <button id="btn-theme" title="Alternar claro/escuro">🌙 Escuro</button>
@@ -55,11 +60,43 @@
     let fontScale = 1;
     let dark = false;
     let sourceUrl = '';
+    let fontChoice = 'serif';
+    let dyslexicLoaded = false;
 
     function applyPrefs() {
       document.documentElement.style.setProperty('--fs', fontScale);
       document.body.classList.toggle('reading-dark', dark);
       $('btn-theme').textContent = dark ? '☀️ Claro' : '🌙 Escuro';
+      // Fonte acessível (v1.0.6, lote 10): OpenDyslexic (fonte aberta,
+      // licença OFL) com espaçamento reforçado entre letras e linhas.
+      // A fonte é baixada sob demanda de uma fonte pública (jsDelivr,
+      // pacote @fontsource/opendyslexic); sem rede, vale uma fonte sem
+      // serifa com espaçamento reforçado — e a página diz isso.
+      if (fontChoice === 'dyslexic') {
+        document.body.style.fontFamily = "'OpenDyslexic', 'Atkinson Hyperlegible', Verdana, sans-serif";
+        document.body.style.letterSpacing = '0.05em';
+        document.body.style.lineHeight = '2.1';
+        if (!dyslexicLoaded) {
+          dyslexicLoaded = true;
+          const link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = 'https://cdn.jsdelivr.net/npm/@fontsource/opendyslexic@5.1.0/index.css';
+          link.onerror = () => {
+            document.body.style.fontFamily = 'Verdana, sans-serif';
+            const st = document.getElementById('status');
+            if (st) { st.style.display = ''; st.textContent = 'A fonte OpenDyslexic não pôde ser baixada (sem conexão) — usando fonte sem serifa com espaçamento reforçado.'; }
+          };
+          document.head.appendChild(link);
+        }
+      } else if (fontChoice === 'sans') {
+        document.body.style.fontFamily = '"Segoe UI", system-ui, sans-serif';
+        document.body.style.letterSpacing = '';
+        document.body.style.lineHeight = '';
+      } else {
+        document.body.style.fontFamily = '';
+        document.body.style.letterSpacing = '';
+        document.body.style.lineHeight = '';
+      }
     }
 
     async function load() {
@@ -106,6 +143,7 @@
     });
     $('btn-smaller').addEventListener('click', () => { fontScale = Math.max(0.8, +(fontScale - 0.1).toFixed(2)); applyPrefs(); });
     $('btn-bigger').addEventListener('click', () => { fontScale = Math.min(1.6, +(fontScale + 0.1).toFixed(2)); applyPrefs(); });
+    $('font-select').addEventListener('change', (e) => { fontChoice = e.target.value; applyPrefs(); });
     $('btn-theme').addEventListener('click', () => { dark = !dark; applyPrefs(); });
 
     load();

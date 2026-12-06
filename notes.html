@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Notas — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 36px 24px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 20px; }
+  #list { display: flex; flex-direction: column; gap: 8px; }
+  .item { padding: 12px 14px; border-radius: 12px; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); cursor: pointer; }
+  .item:hover { background: var(--bg-3, #232736); }
+  .item b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item p { color: var(--text-dim, #9aa3b2); font-size: 13.5px; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
+  .item .meta { font-size: 12px; color: var(--text-dim, #9aa3b2); margin-top: 6px; display: flex; justify-content: space-between; }
+  .item .rm { background: none; border: none; color: #ff8a8a; cursor: pointer; font-size: 12.5px; font-family: inherit; }
+  .empty { color: var(--text-dim, #9aa3b2); padding: 20px 0; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>📝 Minhas notas</h1>
+    <p class="sub">Anotações grudadas em sites. Clique para abrir o site da nota.</p>
+    <div id="list"></div>
+  </div>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    async function load() {
+      const res = await api.notesList();
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      if (!res || !res.ok || !res.items.length) {
+        list.innerHTML = '<div class="empty">Nenhuma nota ainda. Abra um site e toque no 📝 da barra de endereço para anotar uma ideia grudada nele.</div>';
+        return;
+      }
+      for (const n of res.items) {
+        const div = document.createElement('div');
+        div.className = 'item';
+        const b = document.createElement('b'); b.textContent = n.title || n.url;
+        const p = document.createElement('p'); p.textContent = n.text;
+        const meta = document.createElement('div'); meta.className = 'meta';
+        const d = document.createElement('span'); d.textContent = n.updatedAt ? new Date(n.updatedAt).toLocaleString('pt-BR') : '';
+        const rm = document.createElement('button'); rm.className = 'rm'; rm.textContent = 'Excluir';
+        rm.addEventListener('click', async (e) => { e.stopPropagation(); if (confirm('Excluir esta nota?')) { await api.notesDelete(n.url); load(); } });
+        meta.append(d, rm);
+        div.append(b, p, meta);
+        div.addEventListener('click', () => api.navigateActive(n.url));
+        list.appendChild(div);
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

@@ -156,6 +156,260 @@
       </div>
     </div>
 
+    <!-- v1.0.6: sincronização PC ↔ celular (contrato brisa-sync.json) -->
+    <div class="card">
+      <div class="row">
+        <div><h2>🔄 Sincronização PC ↔ celular</h2><p>Favoritos, histórico e senhas sincronizados com o celular pelo Google Drive (arquivo <code>brisa-sync.json</code>, criptografado com a sua chave de sincronização). Sem servidor do Brisa. Sem o código no segundo aparelho, não há sincronização.</p></div>
+        <label class="switch"><input type="checkbox" id="brisa-sync-enabled"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><p id="brisa-sync-status" style="max-width:100%">Verificando...</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <button class="btn" id="brisa-sync-now">Sincronizar agora</button>
+          <button class="btn" id="brisa-sync-code">Ver meu código</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><h2>Código de sincronização</h2><p>Cole aqui o código gerado no outro aparelho para ligar a sincronização com ele.</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <input type="text" id="brisa-sync-code-input" placeholder="Código do outro aparelho" style="width:220px">
+          <button class="btn" id="brisa-sync-set-code">Usar este código</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><h2>☁️ Backup automático diário</h2><p>Favoritos e senhas salvos sozinhos no Drive todo dia (e ao fechar o navegador, se houver mudanças). Nunca faz backup quando o Drive não está conectado.</p></div>
+        <label class="switch"><input type="checkbox" id="auto-backup"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><p id="auto-backup-status" style="max-width:100%">—</p></div>
+      </div>
+    </div>
+
+    <!-- v1.0.6: barra lateral, abas verticais, modo escuro, VPN -->
+    <div class="card">
+      <div class="row">
+        <div><h2>▤ Barra lateral</h2><p>Painel lateral com WhatsApp Web, Instagram e player de música, sem abrir outra aba.</p></div>
+        <label class="switch"><input type="checkbox" id="sidebar-enabled"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>↕️ Abas verticais</h2><p>Mostra as abas na lateral esquerda em vez de em cima. Funciona com os grupos de abas.</p></div>
+        <label class="switch"><input type="checkbox" id="vertical-tabs"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🌙 Modo escuro para qualquer site</h2><p>Força sites claros a ficarem escuros. Respeita sites que já têm modo escuro próprio quando possível.</p></div>
+        <label class="switch"><input type="checkbox" id="force-dark"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🌓 Tema automático (claro de dia, escuro de noite)</h2><p>Troca o tema sozinho pela hora do dia. Só vale quando ligado — a sua escolha manual continua valendo quando ele está desligado.</p></div>
+        <label class="switch"><input type="checkbox" id="auto-theme"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>Horários do tema automático</h2><p>Claro das <input type="number" id="auto-theme-light" min="0" max="23" style="width:56px">h às <input type="number" id="auto-theme-dark" min="0" max="23" style="width:56px">h (escuro). Padrão: claro 07h–19h, escuro 19h–07h.</p></div>
+        <button class="btn" id="auto-theme-save">Salvar horários</button>
+      </div>
+      <div class="row">
+        <div><h2>🔐 VPN</h2><p id="vpn-status">Verificando...</p><p style="font-size:12px;color:var(--text-dim,#9aa3b2)">O Brisa não tem servidor VPN próprio. Importe uma configuração WireGuard/OpenVPN ou use o Cloudflare WARP, se estiver instalado. Sem configuração, a VPN não conecta — e nunca finge estar conectada.</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <button class="btn" id="vpn-detect">Detectar</button>
+          <button class="btn" id="vpn-import">Importar .conf/.ovpn</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><p id="vpn-list" style="max-width:100%">—</p></div>
+      </div>
+    </div>
+
+    <!-- v1.0.6: barra limpa — personalizar os botões da barra de ferramentas -->
+    <div class="card" id="toolbar-customize">
+      <div class="row">
+        <div><h2>🧹 Barra de ferramentas</h2><p>A barra mostra só o essencial por padrão (voltar, avançar, recarregar, início, endereço, escudo e menu ☰). Marque os botões que você quer ver na barra — os outros ficam dentro do menu ☰, organizados por seção. A escolha é salva e sobrevive ao reinício.</p></div>
+      </div>
+      <div class="row">
+        <div id="toolbar-buttons-list" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;width:100%">
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-sidebar" data-key="sidebar"> ▤ Barra lateral</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-dark" data-key="dark"> 🌙 Modo escuro forçado</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-vpn" data-key="vpn"> 🔐 VPN</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-workspace" data-key="workspace"> 💼 Workspaces</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-focus" data-key="focus"> 🍅 Modo de foco</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-split" data-key="split"> ⬌ Tela dividida</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-panic" data-key="panic"> 🚨 Botão de pânico</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-mic" data-key="mic"> 🎤 Comandos de voz</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-tts" data-key="tts"> 🔊 Ler em voz alta</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-reading" data-key="reading"> 🔖 Lista de leitura</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-notes" data-key="notes"> 📝 Notas</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-share" data-key="share"> ↗ Compartilhar</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-bookmark" data-key="bookmark"> ☆ Favoritos</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-downloads" data-key="downloads"> ⤓ Downloads</label>
+          <label><input type="checkbox" class="tb-btn" id="tb-btn-profile" data-key="profile"> 👤 Perfil</label>
+        </div>
+      </div>
+      <div class="row">
+        <div><p style="font-size:12px;color:var(--text-dim,#9aa3b2)">Os botões de leitura (📖), baixar vídeo (⬇️) e vídeo flutuante (⧉) não entram aqui: eles aparecem dentro da barra de endereço só quando há artigo ou vídeo na página, como no Chrome.</p></div>
+        <button class="btn" id="toolbar-reset">Mostrar só o essencial</button>
+      </div>
+    </div>
+
+    <!-- v1.0.6: senhas vazadas, atalhos, gestos, lite, mineração, autoplay, notificações -->
+    <div class="card">
+      <div class="row">
+        <div><h2>🕵️ Senhas vazadas</h2><p>Verifica se as suas senhas salvas apareceram em vazamentos (Have I Been Pwned). Só os 5 primeiros caracteres do hash saem do aparelho — a senha nunca é enviada.</p></div>
+        <button class="btn" id="check-breaches">Verificar minhas senhas</button>
+      </div>
+      <div class="row">
+        <div><p id="breach-results" style="max-width:100%">—</p></div>
+      </div>
+      <div class="row">
+        <div><h2>⌨️ Atalhos de teclado personalizáveis</h2><p>Escolha as teclas de cada ação. Clique num atalho e pressione a nova combinação.</p></div>
+        <button class="btn" id="shortcuts-reset">Restaurar padrões</button>
+      </div>
+      <div class="row">
+        <div style="width:100%"><div id="shortcuts-list">Carregando...</div></div>
+      </div>
+      <div class="row">
+        <div><h2>🖱️ Gestos do mouse</h2><p>Segure o botão direito e arraste: ← voltar, ↓→ fechar aba, →/← trocar de aba. Clique simples com o botão direito continua abrindo o menu.</p></div>
+        <label class="switch"><input type="checkbox" id="mouse-gestures"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🍪 Bloqueador de banner de cookies</h2><p>Dispensa automaticamente os avisos de "aceita cookies?" — clica em recusar quando possível, ou esconde o banner.</p></div>
+        <label class="switch"><input type="checkbox" id="cookie-banner"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🪶 Modo lite (economia de dados)</h2><p>Sem servidor de compressão: economiza bloqueando imagens/vídeos pesados, adiando autoplay e usando carregamento preguiçoso. Mostra a economia estimada.</p></div>
+        <label class="switch"><input type="checkbox" id="lite-mode"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>Modo só-texto (lite)</h2><p>No modo lite, esconde também as imagens restantes e mostra só o texto.</p></div>
+        <label class="switch"><input type="checkbox" id="lite-text-only"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><p id="lite-stats" style="max-width:100%">—</p></div>
+      </div>
+      <div class="row">
+        <div><h2>⛏️ Bloqueador de mineração de cripto</h2><p>Bloqueia domínios/scripts conhecidos de mineração e avisa quando uma aba usa CPU demais sem motivo.</p></div>
+        <label class="switch"><input type="checkbox" id="miner-blocker"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>▶️ Bloqueador de autoplay</h2><p>Vídeos com som não tocam sozinhos ao abrir a página. Vídeo mudo continua liberado.</p></div>
+        <label class="switch"><input type="checkbox" id="autoplay-blocker"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🔔 Bloqueador de pedidos de notificação</h2><p>Nega automaticamente os pedidos de "quer receber notificações?" sem mostrar o pedido. <span id="notif-blocked-count"></span></p></div>
+        <label class="switch"><input type="checkbox" id="block-notifications"><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <!-- v1.0.6: foco, modo infantil, economia extrema, sons de tema, papel animado -->
+    <div class="card">
+      <div class="row">
+        <div><h2>🍅 Modo de foco (Pomodoro)</h2><p>Bloqueia sites de distração durante o foco. Padrão: redes sociais e vídeo.</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <button class="btn" id="focus-start">Iniciar foco</button>
+          <button class="btn" id="focus-stop">Encerrar</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><p>Foco: <input type="number" id="focus-minutes" min="5" max="120" style="width:56px"> min &nbsp; Pausa: <input type="number" id="focus-break" min="1" max="60" style="width:56px"> min &nbsp; <span id="focus-status">—</span></p></div>
+        <button class="btn" id="focus-save">Salvar tempos</button>
+      </div>
+      <div class="row">
+        <div><h2>Sites bloqueados no foco</h2><p id="focus-blocked-list">—</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <input type="text" id="focus-blocked-add" placeholder="ex.: tiktok.com" style="width:150px">
+          <button class="btn" id="focus-blocked-add-btn">Adicionar</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><h2>🧒 Modo infantil</h2><p>Só os sites liberados pelos pais abrem. A saída é só com o PIN.</p></div>
+        <label class="switch"><input type="checkbox" id="kid-mode"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><p id="kid-status">—</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <input type="password" id="kid-pin" placeholder="PIN (4 a 8 dígitos)" maxlength="8" style="width:150px">
+          <button class="btn" id="kid-set-pin">Definir PIN</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><h2>🔋 Economia extrema de bateria</h2><p>Desliga animações (incluindo temas animados), suspende abas em segundo plano com mais força, bloqueia autoplay e reduz verificações em segundo plano.</p></div>
+        <label class="switch"><input type="checkbox" id="extreme-battery"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🔊 Sons de tema</h2><p>Sons curtos de interface combinando com o tema (tons gerados localmente, sem arquivos). Só tocam depois de você interagir.</p></div>
+        <label class="switch"><input type="checkbox" id="theme-sounds"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🌊 Papel de parede animado na nova aba</h2><p>Animação leve (vento, ondas) por cima do fundo da nova aba. Desliga sozinha quando o economizador de bateria está ativo.</p></div>
+        <select id="animated-wallpaper">
+          <option value="off">Desligado</option>
+          <option value="wind">Vento</option>
+          <option value="waves">Ondas</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><h2>📱 Links de redes sociais abrem no app</h2><p>Links de Instagram, TikTok, X e YouTube abrem no aplicativo correspondente, quando instalado.</p></div>
+        <select id="social-app-links">
+          <option value="ask">Perguntar sempre</option>
+          <option value="app">Abrir direto no app</option>
+          <option value="browser">Sempre abrir no Brisa</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- v1.0.6: endereço, feeds RSS, atalhos de apps, limpar tudo -->
+    <div class="card">
+      <div class="row">
+        <div><h2>🏠 Meu endereço (preenchimento automático)</h2><p>Guardado só neste PC, nunca enviado. Só endereço — <b>nada de cartão de crédito</b>.</p></div>
+        <button class="btn" id="address-clear">Apagar endereço</button>
+      </div>
+      <div class="row">
+        <div style="width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <input type="text" id="addr-name" placeholder="Nome completo">
+          <input type="text" id="addr-street" placeholder="Rua e número">
+          <input type="text" id="addr-complement" placeholder="Complemento">
+          <input type="text" id="addr-neighborhood" placeholder="Bairro">
+          <input type="text" id="addr-city" placeholder="Cidade">
+          <input type="text" id="addr-state" placeholder="Estado">
+          <input type="text" id="addr-zip" placeholder="CEP">
+          <input type="text" id="addr-phone" placeholder="Telefone">
+        </div>
+      </div>
+      <div class="row">
+        <div><p id="address-status">—</p></div>
+        <button class="btn" id="address-save">Salvar endereço</button>
+      </div>
+      <div class="row">
+        <div><h2>📰 Feeds RSS na nova aba</h2><p>Adicione feeds de sites e blogs para ver as novidades na nova aba.</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <input type="text" id="rss-add-url" placeholder="https://site.com/feed.xml" style="width:220px">
+          <button class="btn" id="rss-add">Adicionar</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><p id="rss-list" style="max-width:100%">—</p></div>
+      </div>
+      <div class="row">
+        <div><h2>📱 Atalhos de apps na nova aba</h2><p>Apps que aparecem na nova aba, além dos sites mais visitados.</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <input type="text" id="app-shortcut-add" placeholder="Nome do app" style="width:140px">
+          <button class="btn" id="app-shortcut-add-btn">Adicionar</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><p id="app-shortcuts-list" style="max-width:100%">—</p></div>
+      </div>
+      <div class="row">
+        <div><h2>🧹 Limpar tudo com um clique</h2><p>Apaga histórico, cookies, cache e dados de sites de uma vez.</p></div>
+        <button class="btn danger" id="clear-all">Limpar tudo</button>
+      </div>
+      <div class="row">
+        <div><p id="clear-all-status" style="max-width:100%">—</p></div>
+      </div>
+      <div class="row">
+        <div><h2>🍪 Cookies por site</h2><p>Veja e apague os cookies de cada site.</p></div>
+        <button class="btn" id="open-cookies">Gerenciar cookies</button>
+      </div>
+    </div>
+
     <div class="card">
       <div class="row">
         <div><h2>🌐 Tradução de páginas</h2><p>Quando uma página estiver em outro idioma, o Brisa oferece traduzir para o seu idioma.</p></div>
@@ -321,6 +575,39 @@
       renderPasswords();
       renderProfiles();
       updateBatteryStatus();
+      // v1.0.6
+      $('sidebar-enabled').checked = !!s.sidebarEnabled;
+      $('vertical-tabs').checked = !!s.verticalTabs;
+      // Barra limpa: marca os botões escolhidos para a barra.
+      const tb = s.toolbarButtons || {};
+      document.querySelectorAll('.tb-btn').forEach((cb) => { cb.checked = !!tb[cb.dataset.key]; });
+      $('force-dark').checked = !!s.forceDarkMode;
+      $('auto-theme').checked = !!(s.autoTheme && s.autoTheme.enabled);
+      $('auto-theme-light').value = (s.autoTheme && s.autoTheme.lightStart != null) ? s.autoTheme.lightStart : 7;
+      $('auto-theme-dark').value = (s.autoTheme && s.autoTheme.darkStart != null) ? s.autoTheme.darkStart : 19;
+      $('mouse-gestures').checked = s.mouseGestures !== false;
+      $('cookie-banner').checked = s.cookieBannerBlocker !== false;
+      $('lite-mode').checked = !!s.liteMode;
+      $('lite-text-only').checked = !!s.liteTextOnly;
+      $('miner-blocker').checked = s.minerBlocker !== false;
+      $('autoplay-blocker').checked = s.autoplayBlocker !== false;
+      $('block-notifications').checked = s.blockNotificationRequests !== false;
+      $('extreme-battery').checked = !!s.extremeBatterySaver;
+      $('theme-sounds').checked = !!s.themeSounds;
+      $('animated-wallpaper').value = s.animatedWallpaper || 'off';
+      $('social-app-links').value = s.socialAppLinks || 'ask';
+      $('focus-minutes').value = (s.focusMode && s.focusMode.focusMinutes) || 25;
+      $('focus-break').value = (s.focusMode && s.focusMode.breakMinutes) || 5;
+      updateBrisaSyncStatus();
+      renderShortcuts();
+      renderVpn();
+      renderFocus();
+      renderKid();
+      renderAddress();
+      renderRss();
+      renderAppShortcuts();
+      updateLiteStats();
+      updateBackupStatus();
       if (location.hash === '#perfis') {
         const el = $('perfis');
         if (el) el.scrollIntoView();
@@ -350,10 +637,13 @@
       }
       const t = await api.getTheme();
       if (t && t.ok && t.current) $('current-theme').textContent = t.current.name;
-      // Aberto pelo menu "Sobre o Brisa": rola até a seção.
+      // Aberto pelo menu "Sobre o Brisa" ou "Personalizar barra": rola até a seção.
       if (location.hash === '#sobre') {
         const sobre = $('sobre');
         if (sobre) sobre.scrollIntoView();
+      } else if (location.hash) {
+        const target = document.getElementById(location.hash.slice(1));
+        if (target) target.scrollIntoView();
       }
     }
 
@@ -438,6 +728,406 @@
       btn.disabled = false;
       $('sync-status').textContent = res && res.ok ? 'Backup enviado ao Google Drive ✓' : 'Falha ao enviar: ' + ((res && res.error) || 'erro desconhecido');
     });
+
+    // --- v1.0.6 ------------------------------------------------------------
+    async function updateBrisaSyncStatus() {
+      try {
+        const res = await api.syncStatus();
+        const el = $('brisa-sync-status');
+        if (!res || !res.ok) { el.textContent = 'Não foi possível verificar a sincronização.'; return; }
+        $('brisa-sync-enabled').checked = !!res.enabled;
+        if (!res.driveSignedIn) {
+          el.textContent = 'Conecte o Google Drive primeiro — sem ele, não há sincronização. (O botão "Entrar com Google" está na seção acima.)';
+        } else if (!res.enabled) {
+          el.textContent = 'Drive conectado, sincronização desligada. Ligue para começar — um código de sincronização será criado para você usar no celular.';
+        } else if (!res.hasKey) {
+          el.textContent = 'Sincronização ligada, mas ainda sem chave. Use "Ver meu código" para gerar o código.';
+        } else {
+          el.textContent = 'Sincronização ligada ✓'
+            + (res.lastSyncAt ? ' — última: ' + new Date(res.lastSyncAt).toLocaleString('pt-BR') : ' — ainda não sincronizou')
+            + (res.lastMerged ? ' — último merge: +' + (res.lastMerged.bookmarks || 0) + ' favoritos, +' + (res.lastMerged.history || 0) + ' histórico, +' + (res.lastMerged.passwords || 0) + ' senhas' : '');
+        }
+      } catch { /* sem status */ }
+    }
+    $('brisa-sync-enabled').addEventListener('change', async (e) => {
+      const res = await api.syncEnable(e.target.checked);
+      if (res && !res.ok) { $('status').textContent = res.error || 'Não foi possível ligar a sincronização.'; e.target.checked = false; return; }
+      $('status').textContent = e.target.checked ? 'Sincronização ligada ✓' : 'Sincronização desligada ✓';
+      updateBrisaSyncStatus();
+    });
+    $('brisa-sync-now').addEventListener('click', async () => {
+      $('brisa-sync-status').textContent = 'Sincronizando...';
+      const res = await api.syncNow();
+      if (res && res.ok) {
+        $('brisa-sync-status').textContent = 'Sincronizado ✓ — +' + (res.merged.bookmarks || 0) + ' favoritos, +' + (res.merged.history || 0) + ' histórico, +' + (res.merged.passwords || 0) + ' senhas, +' + (res.merged.sentTabs || 0) + ' abas enviadas, +' + (res.merged.openTabs || 0) + ' abas de outros aparelhos.';
+        if (res.extensionsChanged && res.extensionsChanged.length) {
+          $('brisa-sync-status').textContent += ' Extensões: ' + res.extensionsChanged.join('; ');
+        }
+      } else {
+        $('brisa-sync-status').textContent = 'Não foi possível sincronizar: ' + ((res && res.error) || 'erro desconhecido');
+      }
+    });
+    $('brisa-sync-code').addEventListener('click', async () => {
+      const res = await api.syncGenerateCode();
+      if (res && res.ok && res.code) {
+        const shown = window.prompt('Seu código de sincronização — digite-o no outro aparelho (estilo Brave Sync):', res.code);
+        if (shown !== null) { try { await navigator.clipboard.writeText(res.code); } catch { /* sem clipboard */ } }
+      } else {
+        $('status').textContent = (res && res.error) || 'Não foi possível gerar o código.';
+      }
+    });
+    $('brisa-sync-set-code').addEventListener('click', async () => {
+      const code = $('brisa-sync-code-input').value.trim();
+      if (!code) { $('status').textContent = 'Cole o código do outro aparelho primeiro.'; return; }
+      const res = await api.syncSetCode(code);
+      $('status').textContent = res && res.ok ? 'Código aceito — sincronização ligada com o outro aparelho ✓' : 'Código inválido: ' + ((res && res.error) || 'verifique o código');
+      updateBrisaSyncStatus();
+    });
+    async function updateBackupStatus() {
+      try {
+        const res = await api.backupAutoStatus();
+        if (!res || !res.ok) return;
+        $('auto-backup').checked = !!res.enabled;
+        $('auto-backup-status').textContent = res.enabled
+          ? 'Backup automático diário ligado ✓' + (res.lastAutoBackupAt ? ' — último: ' + new Date(res.lastAutoBackupAt).toLocaleString('pt-BR') : ' — ainda não rodou')
+          : (res.driveSignedIn ? 'Backup automático desligado.' : 'Drive não conectado — o backup automático não roda sem o Drive.');
+      } catch { /* sem status */ }
+    }
+    $('auto-backup').addEventListener('change', async (e) => {
+      await api.backupAutoToggle(e.target.checked);
+      $('status').textContent = e.target.checked ? 'Backup automático diário ligado ✓' : 'Backup automático desligado ✓';
+      updateBackupStatus();
+    });
+
+    async function renderVpn() {
+      try {
+        const res = await api.vpnStatus();
+        const el = $('vpn-status');
+        const list = $('vpn-list');
+        if (!res || !res.ok) { el.textContent = 'Não foi possível verificar a VPN.'; return; }
+        el.textContent = res.status === 'connected'
+          ? 'VPN conectada — ' + (res.current ? res.current.name : '')
+          : (res.message || 'Nenhuma VPN configurada — importe uma configuração WireGuard/OpenVPN ou instale o Cloudflare WARP.');
+        const det = res.detected || {};
+        list.textContent = 'Detectado no sistema: '
+          + (det.wireGuard ? 'WireGuard (wg-quick) ✓ ' : 'WireGuard — não instalado ')
+          + (det.openvpn ? '• OpenVPN ✓ ' : '• OpenVPN — não instalado ')
+          + (det.warp ? '• Cloudflare WARP ✓' : '• Cloudflare WARP — não instalado');
+        if ((res.configs || []).length) {
+          list.textContent += ' — Configurações importadas: ' + res.configs.map((c) => c.name + ' (' + c.type + ')').join(', ');
+        }
+      } catch { /* sem VPN */ }
+    }
+    $('vpn-detect').addEventListener('click', async () => {
+      const res = await api.vpnDetect();
+      $('status').textContent = res && res.ok ? 'Detecção concluída ✓' : 'Falha na detecção.';
+      renderVpn();
+    });
+    $('vpn-import').addEventListener('click', async () => {
+      const res = await api.vpnImport();
+      $('status').textContent = res && res.ok ? 'Configuração importada: ' + res.config.name + ' ✓' : 'Importação cancelada ou inválida: ' + ((res && res.error) || '');
+      renderVpn();
+    });
+
+    async function renderShortcuts() {
+      try {
+        const res = await api.keyshortcutsGet();
+        const el = $('shortcuts-list');
+        if (!res || !res.ok) { el.textContent = 'Não foi possível carregar os atalhos.'; return; }
+        el.innerHTML = '';
+        const conflicts = res.conflicts || [];
+        if (conflicts.length) {
+          const warn = document.createElement('p');
+          warn.style.color = '#f59e0b';
+          warn.textContent = '⚠️ Conflito: ' + conflicts.map((c) => c.combo + ' usado por ' + c.actions.join(' e ')).join('; ');
+          el.appendChild(warn);
+        }
+        for (const d of res.defaults || []) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px';
+          const label = document.createElement('span');
+          label.style.flex = '1';
+          label.textContent = d.label;
+          const btn = document.createElement('button');
+          btn.className = 'btn';
+          btn.textContent = (res.effective && res.effective[d.id]) || d.combo;
+          btn.title = 'Clique e pressione a nova combinação';
+          btn.addEventListener('click', () => {
+            btn.textContent = 'Pressione as teclas...';
+            const handler = (ev) => {
+              ev.preventDefault(); ev.stopPropagation();
+              const parts = [];
+              if (ev.ctrlKey || ev.metaKey) parts.push('Ctrl');
+              if (ev.altKey) parts.push('Alt');
+              if (ev.shiftKey) parts.push('Shift');
+              const key = ev.key.length === 1 ? ev.key.toUpperCase() : ev.key;
+              if (['Control', 'Alt', 'Shift', 'Meta'].includes(ev.key)) return;
+              parts.push(key);
+              const combo = parts.join('+');
+              window.removeEventListener('keydown', handler, true);
+              api.keyshortcutsSet(d.id, combo).then((r) => {
+                if (r && r.ok) $('status').textContent = 'Atalho de "' + d.label + '" alterado para ' + combo + ' ✓';
+                else $('status').textContent = 'Combinação inválida.';
+                renderShortcuts();
+              });
+            };
+            window.addEventListener('keydown', handler, true);
+            setTimeout(() => window.removeEventListener('keydown', handler, true), 15000);
+          });
+          row.appendChild(label);
+          row.appendChild(btn);
+          el.appendChild(row);
+        }
+      } catch { /* sem atalhos */ }
+    }
+    $('shortcuts-reset').addEventListener('click', async () => {
+      await api.keyshortcutsReset();
+      $('status').textContent = 'Atalhos restaurados para os padrões ✓';
+      renderShortcuts();
+    });
+
+    async function renderFocus() {
+      try {
+        const res = await api.focusStatus();
+        const s = await api.getSettings();
+        const blocked = (s.settings.focusMode && s.settings.focusMode.blockedSites) || [];
+        $('focus-blocked-list').textContent = blocked.length ? blocked.join(', ') : 'Nenhum site bloqueado.';
+        $('focus-status').textContent = (res && res.ok && res.status && res.status.active)
+          ? 'Foco ativo — ' + res.status.phase + ', ' + Math.ceil(res.status.remainingSeconds / 60) + ' min restantes.'
+          : 'Foco desligado.';
+      } catch { /* sem foco */ }
+    }
+    $('focus-save').addEventListener('click', async () => {
+      const cur = await api.getSettings();
+      const fm = cur.settings.focusMode || {};
+      fm.focusMinutes = Math.max(5, Math.min(120, Number($('focus-minutes').value) || 25));
+      fm.breakMinutes = Math.max(1, Math.min(60, Number($('focus-break').value) || 5));
+      await save({ focusMode: fm }, 'Tempos do foco salvos ✓');
+      renderFocus();
+    });
+    $('focus-start').addEventListener('click', async () => {
+      const res = await api.focusStart();
+      $('status').textContent = res && res.ok ? 'Modo de foco ligado ✓' : 'Não foi possível ligar o foco.';
+      renderFocus();
+    });
+    $('focus-stop').addEventListener('click', async () => {
+      await api.focusStop();
+      $('status').textContent = 'Modo de foco encerrado ✓';
+      renderFocus();
+    });
+    $('focus-blocked-add-btn').addEventListener('click', async () => {
+      const host = $('focus-blocked-add').value.trim();
+      if (!host) return;
+      await api.focusBlockedAdd(host);
+      $('focus-blocked-add').value = '';
+      renderFocus();
+    });
+
+    async function renderKid() {
+      try {
+        const res = await api.kidStatus();
+        if (!res || !res.ok) return;
+        $('kid-mode').checked = !!res.enabled;
+        $('kid-status').textContent = res.enabled
+          ? 'Modo infantil ligado ✓ — sites liberados: ' + (res.allowedSites || []).join(', ')
+          : (res.hasPin ? 'Modo infantil desligado. PIN definido — ligue para ativar.' : 'Modo infantil desligado. Defina um PIN para ligar.');
+      } catch { /* sem modo infantil */ }
+    }
+    $('kid-set-pin').addEventListener('click', async () => {
+      const pin = $('kid-pin').value.trim();
+      const res = await api.kidSetPin(pin);
+      $('status').textContent = res && res.ok ? 'PIN definido ✓' : 'PIN inválido — use 4 a 8 dígitos.';
+      $('kid-pin').value = '';
+      renderKid();
+    });
+    $('kid-mode').addEventListener('change', async (e) => {
+      const pin = window.prompt(e.target.checked ? 'Digite o PIN para ligar o modo infantil:' : 'Digite o PIN para desligar o modo infantil:');
+      if (pin === null) { e.target.checked = !e.target.checked; return; }
+      const res = await api.kidSetEnabled(e.target.checked, pin);
+      if (!res || !res.ok) {
+        $('status').textContent = 'PIN incorreto ou não definido.';
+        e.target.checked = !e.target.checked;
+        return;
+      }
+      $('status').textContent = e.target.checked ? 'Modo infantil ligado ✓' : 'Modo infantil desligado ✓';
+      renderKid();
+    });
+
+    async function renderAddress() {
+      try {
+        const res = await api.addressGet();
+        const a = (res && res.address) || {};
+        $('addr-name').value = a.name || '';
+        $('addr-street').value = a.street || '';
+        $('addr-complement').value = a.complement || '';
+        $('addr-neighborhood').value = a.neighborhood || '';
+        $('addr-city').value = a.city || '';
+        $('addr-state').value = a.state || '';
+        $('addr-zip').value = a.zip || '';
+        $('addr-phone').value = a.phone || '';
+        $('address-status').textContent = res && res.hasAny ? 'Endereço salvo ✓ — usado só para preencher formulários.' : 'Nenhum endereço salvo.';
+      } catch { /* sem endereço */ }
+    }
+    $('address-save').addEventListener('click', async () => {
+      const patch = {
+        name: $('addr-name').value.trim(), street: $('addr-street').value.trim(),
+        complement: $('addr-complement').value.trim(), neighborhood: $('addr-neighborhood').value.trim(),
+        city: $('addr-city').value.trim(), state: $('addr-state').value.trim(),
+        zip: $('addr-zip').value.trim(), phone: $('addr-phone').value.trim(),
+      };
+      const res = await api.addressSet(patch);
+      $('status').textContent = res && res.ok ? 'Endereço salvo ✓' : 'Não foi possível salvar.';
+      renderAddress();
+    });
+    $('address-clear').addEventListener('click', async () => {
+      if (!window.confirm('Apagar o endereço salvo?')) return;
+      await api.addressClear();
+      renderAddress();
+    });
+
+    async function renderRss() {
+      try {
+        const res = await api.rssFeedsGet();
+        const el = $('rss-list');
+        const feeds = (res && res.feeds) || [];
+        if (!feeds.length) { el.textContent = 'Nenhum feed adicionado.'; return; }
+        el.innerHTML = '';
+        for (const f of feeds) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:2px 0;font-size:13px';
+          const span = document.createElement('span');
+          span.style.flex = '1';
+          span.textContent = f.url;
+          const x = document.createElement('button');
+          x.className = 'btn';
+          x.textContent = 'Remover';
+          x.addEventListener('click', async () => { await api.rssFeedsRemove(f.url); renderRss(); });
+          row.appendChild(span);
+          row.appendChild(x);
+          el.appendChild(row);
+        }
+      } catch { /* sem feeds */ }
+    }
+    $('rss-add').addEventListener('click', async () => {
+      const url = $('rss-add-url').value.trim();
+      if (!url) return;
+      const res = await api.rssFeedsAdd(url);
+      $('status').textContent = res && res.ok ? 'Feed adicionado ✓' : 'Não foi possível adicionar: ' + ((res && res.error) || '');
+      if (res && res.ok) $('rss-add-url').value = '';
+      renderRss();
+    });
+
+    async function renderAppShortcuts() {
+      try {
+        const s = await api.getSettings();
+        const apps = (s.settings.appShortcuts) || [];
+        const el = $('app-shortcuts-list');
+        if (!apps.length) { el.textContent = 'Nenhum app adicionado — os padrões (YouTube, Gmail, Drive, WhatsApp Web, Instagram) já aparecem na nova aba.'; return; }
+        el.innerHTML = '';
+        for (const a of apps) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:2px 0;font-size:13px';
+          const span = document.createElement('span');
+          span.style.flex = '1';
+          span.textContent = (a.name || a.url) + ' — ' + (a.url || '');
+          const x = document.createElement('button');
+          x.className = 'btn';
+          x.textContent = 'Remover';
+          x.addEventListener('click', async () => {
+            const cur = await api.getSettings();
+            const next = (cur.settings.appShortcuts || []).filter((i) => i.url !== a.url);
+            await save({ appShortcuts: next }, 'App removido ✓');
+            renderAppShortcuts();
+          });
+          row.appendChild(span);
+          row.appendChild(x);
+          el.appendChild(row);
+        }
+      } catch { /* sem apps */ }
+    }
+    $('app-shortcut-add-btn').addEventListener('click', async () => {
+      const name = $('app-shortcut-add').value.trim();
+      if (!name) return;
+      const url = window.prompt('URL do app "' + name + '":', 'https://');
+      if (!url) return;
+      const cur = await api.getSettings();
+      const next = [...(cur.settings.appShortcuts || []), { name, url }];
+      await save({ appShortcuts: next }, 'App adicionado à nova aba ✓');
+      $('app-shortcut-add').value = '';
+      renderAppShortcuts();
+    });
+
+    async function updateLiteStats() {
+      try {
+        const res = await api.liteStats();
+        if (res && res.ok) {
+          const st = res.stats;
+          $('lite-stats').textContent = 'Modo lite: ' + (st.blocked || 0) + ' recursos bloqueados, ~' + (st.estimatedSavedMB || 0) + ' MB economizados (estimativa).';
+        }
+        const nc = await api.notificationBlockedCount();
+        if (nc && nc.ok) $('notif-blocked-count').textContent = nc.count > 0 ? '(' + nc.count + ' pedido(s) bloqueado(s))' : '';
+      } catch { /* sem stats */ }
+    }
+    $('check-breaches').addEventListener('click', async () => {
+      const el = $('breach-results');
+      el.textContent = 'Verificando... (só os 5 primeiros caracteres do hash saem do aparelho)';
+      const res = await api.passwordsCheckBreaches();
+      if (!res || !res.ok) { el.textContent = 'Não foi possível verificar: ' + ((res && res.error) || 'erro desconhecido'); return; }
+      const items = res.results || [];
+      if (!items.length) { el.textContent = 'Nenhuma senha salva para verificar.'; return; }
+      el.innerHTML = '';
+      for (const r of items) {
+        const row = document.createElement('div');
+        row.style.cssText = 'padding:4px 0;font-size:13px';
+        row.textContent = r.username + ' em ' + r.site + ': '
+          + (r.error ? 'não foi possível verificar (' + r.error + ')'
+            : r.count > 0 ? '⚠️ APARECEU em ' + r.count.toLocaleString('pt-BR') + ' vazamento(s) — troque esta senha!'
+            : '✓ não encontrada em vazamentos conhecidos');
+        el.appendChild(row);
+      }
+    });
+    $('clear-all').addEventListener('click', async () => {
+      if (!window.confirm('Apagar TUDO — histórico, cookies, cache e dados de sites? Esta ação não pode ser desfeita.')) return;
+      $('clear-all-status').textContent = 'Apagando...';
+      const res = await api.clearAllData();
+      $('clear-all-status').textContent = res && res.ok
+        ? 'Apagado ✓ — ' + (res.cleared.historyItems || 0) + ' itens de histórico, cookies: todos, cache: todo.'
+        : 'Não foi possível apagar: ' + ((res && res.error) || 'erro desconhecido');
+    });
+    $('open-cookies').addEventListener('click', () => api.openInternal('cookies'));
+
+    // Liga/desliga simples (v1.0.6) — usam save() e recarregam a página.
+    $('sidebar-enabled').addEventListener('change', (e) => save({ sidebarEnabled: e.target.checked }, e.target.checked ? 'Barra lateral ligada ✓' : 'Barra lateral desligada ✓'));
+    $('vertical-tabs').addEventListener('change', (e) => save({ verticalTabs: e.target.checked }, e.target.checked ? 'Abas verticais ligadas ✓' : 'Abas verticais desligadas ✓'));
+    // Barra limpa: cada checkbox liga/desliga um botão da barra (persiste
+    // em settings.toolbarButtons; a faixa aplica na hora via settings-changed).
+    document.querySelectorAll('.tb-btn').forEach((cb) => cb.addEventListener('change', () => {
+      const next = {};
+      document.querySelectorAll('.tb-btn').forEach((c) => { next[c.dataset.key] = c.checked; });
+      save({ toolbarButtons: next }, 'Barra de ferramentas atualizada ✓');
+    }));
+    $('toolbar-reset').addEventListener('click', () => save({ toolbarButtons: {} }, 'Barra limpa: só o essencial ✓'));
+    $('force-dark').addEventListener('change', (e) => save({ forceDarkMode: e.target.checked }, e.target.checked ? 'Modo escuro forçado ligado ✓' : 'Modo escuro forçado desligado ✓'));
+    $('auto-theme').addEventListener('change', (e) => {
+      const cur = (async () => { const r = await api.getSettings(); return r.settings.autoTheme || {}; })();
+      cur.then((at) => save({ autoTheme: { ...at, enabled: e.target.checked } }, e.target.checked ? 'Tema automático ligado ✓' : 'Tema automático desligado ✓'));
+    });
+    $('auto-theme-save').addEventListener('click', async () => {
+      const r = await api.getSettings();
+      const at = r.settings.autoTheme || {};
+      await save({ autoTheme: { ...at, lightStart: Math.max(0, Math.min(23, Number($('auto-theme-light').value) || 7)), darkStart: Math.max(0, Math.min(23, Number($('auto-theme-dark').value) || 19)) } }, 'Horários do tema automático salvos ✓');
+    });
+    $('mouse-gestures').addEventListener('change', (e) => save({ mouseGestures: e.target.checked }, e.target.checked ? 'Gestos do mouse ligados ✓' : 'Gestos do mouse desligados ✓'));
+    $('cookie-banner').addEventListener('change', (e) => save({ cookieBannerBlocker: e.target.checked }, e.target.checked ? 'Bloqueador de banner de cookies ligado ✓' : 'Bloqueador de banner de cookies desligado ✓'));
+    $('lite-mode').addEventListener('change', (e) => save({ liteMode: e.target.checked }, e.target.checked ? 'Modo lite ligado ✓' : 'Modo lite desligado ✓'));
+    $('lite-text-only').addEventListener('change', (e) => save({ liteTextOnly: e.target.checked }, e.target.checked ? 'Modo só-texto ligado ✓' : 'Modo só-texto desligado ✓'));
+    $('miner-blocker').addEventListener('change', (e) => save({ minerBlocker: e.target.checked }, e.target.checked ? 'Bloqueador de mineração ligado ✓' : 'Bloqueador de mineração desligado ✓'));
+    $('autoplay-blocker').addEventListener('change', (e) => save({ autoplayBlocker: e.target.checked }, e.target.checked ? 'Bloqueador de autoplay ligado ✓' : 'Bloqueador de autoplay desligado ✓'));
+    $('block-notifications').addEventListener('change', (e) => save({ blockNotificationRequests: e.target.checked }, e.target.checked ? 'Pedidos de notificação serão negados automaticamente ✓' : 'Pedidos de notificação voltarão a aparecer ✓'));
+    $('extreme-battery').addEventListener('change', (e) => save({ extremeBatterySaver: e.target.checked }, e.target.checked ? 'Economia extrema de bateria ligada ✓' : 'Economia extrema de bateria desligada ✓'));
+    $('theme-sounds').addEventListener('change', (e) => save({ themeSounds: e.target.checked }, e.target.checked ? 'Sons de tema ligados ✓' : 'Sons de tema desligados ✓'));
+    $('animated-wallpaper').addEventListener('change', (e) => save({ animatedWallpaper: e.target.value }, 'Papel de parede animado: ' + e.target.value + ' ✓'));
+    $('social-app-links').addEventListener('change', (e) => save({ socialAppLinks: e.target.value }, 'Links de redes sociais: ' + e.target.value + ' ✓'));
 
     $('translateEnabled').addEventListener('change', (e) => save({ translateEnabled: e.target.checked }, e.target.checked ? 'Oferta de tradução ativada ✓' : 'Oferta de tradução desativada ✓'));
     $('translateTarget').addEventListener('change', (e) => save({ translateTarget: e.target.value }, 'Idioma de tradução alterado ✓'));

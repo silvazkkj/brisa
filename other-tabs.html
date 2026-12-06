@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Abas de outros aparelhos — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 36px 24px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 20px; }
+  h2 { font-size: 15px; margin: 22px 0 10px; }
+  .card { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); cursor: pointer; margin-bottom: 6px; }
+  .item:hover { background: var(--bg-3, #232736); }
+  .item .t { flex: 1; min-width: 0; }
+  .item .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .item .t span { color: var(--text-dim, #9aa3b2); font-size: 12.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .go { color: var(--accent-2, #22d3ee); font-size: 13px; white-space: nowrap; }
+  .btn { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; border-radius: 9px; padding: 8px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  .empty { color: var(--text-dim, #9aa3b2); padding: 8px 0; }
+  .meta { font-size: 13px; color: var(--text-dim, #9aa3b2); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>📱 Abas de outros aparelhos</h1>
+    <p class="sub">Abas abertas no seu celular e abas que o celular mandou para este PC — via sincronização do Brisa (Google Drive, criptografada).</p>
+    <div class="card"><span class="meta" id="sync-meta">Verificando sincronização...</span>
+      <div style="margin-top:10px"><button class="btn" id="sync-now">Sincronizar agora</button></div>
+    </div>
+    <h2>📲 Abas enviadas para este PC</h2>
+    <div id="sent-list"></div>
+    <h2>🖥️ Abas abertas nos outros aparelhos</h2>
+    <div id="open-list"></div>
+  </div>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    async function load() {
+      const st = await api.syncStatus();
+      const meta = document.getElementById('sync-meta');
+      if (!st || !st.ok) { meta.textContent = 'Não foi possível verificar a sincronização.'; }
+      else if (!st.status.driveSignedIn) { meta.textContent = 'Conecte o Google Drive primeiro (Configurações → Sincronização).'; }
+      else if (!st.status.hasKey) { meta.textContent = 'Sincronização ligada, mas sem código: gere ou digite o código de sincronização em Configurações.'; }
+      else { meta.textContent = 'Sincronização ativa ✓ Última sincronização: ' + (st.status.lastSyncAt ? new Date(st.status.lastSyncAt).toLocaleString('pt-BR') : 'nunca'); }
+      const res = await api.syncReceivedTabs();
+      const sent = document.getElementById('sent-list');
+      sent.innerHTML = '';
+      if (!res || !res.ok || !res.sentTabs.length) {
+        sent.innerHTML = '<div class="empty">Nenhuma aba enviada para este PC.</div>';
+      } else {
+        for (const t of res.sentTabs) {
+          const div = document.createElement('div');
+          div.className = 'item';
+          const tt = document.createElement('div'); tt.className = 't';
+          const b = document.createElement('b'); b.textContent = t.title || t.url;
+          const s = document.createElement('span'); s.textContent = 'de ' + (t.fromDeviceName || 'outro aparelho') + ' • ' + (t.sentAt ? new Date(t.sentAt).toLocaleString('pt-BR') : '');
+          tt.append(b, s);
+          const go = document.createElement('span'); go.className = 'go'; go.textContent = 'Abrir →';
+          div.append(tt, go);
+          div.addEventListener('click', async () => { await api.syncOpenSentTab(t.url); load(); });
+          sent.appendChild(div);
+        }
+      }
+      const open = document.getElementById('open-list');
+      open.innerHTML = '';
+      if (!res || !res.ok || !res.openTabs.length) {
+        open.innerHTML = '<div class="empty">Nenhum outro aparelho com abas abertas no momento. As abas do celular aparecem aqui depois da próxima sincronização dele.</div>';
+      } else {
+        const byDevice = {};
+        for (const t of res.openTabs) {
+          const d = t.deviceName || t.deviceId || 'Outro aparelho';
+          if (!byDevice[d]) byDevice[d] = [];
+          byDevice[d].push(t);
+        }
+        for (const [device, tabs] of Object.entries(byDevice)) {
+          const h = document.createElement('h2');
+          h.textContent = '📱 ' + device + ' (' + tabs.length + ' abas)';
+          h.style.cssText = 'font-size:14px;margin:14px 0 8px';
+          open.appendChild(h);
+          for (const t of tabs) {
+            const div = document.createElement('div');
+            div.className = 'item';
+            const tt = document.createElement('div'); tt.className = 't';
+            const b = document.createElement('b'); b.textContent = t.title || t.url;
+            const s = document.createElement('span'); s.textContent = t.url;
+            tt.append(b, s);
+            const go = document.createElement('span'); go.className = 'go'; go.textContent = 'Abrir →';
+            div.append(tt, go);
+            div.addEventListener('click', () => api.navigateActive(t.url));
+            open.appendChild(div);
+          }
+        }
+      }
+    }
+    document.getElementById('sync-now').addEventListener('click', async () => {
+      document.getElementById('sync-meta').textContent = 'Sincronizando...';
+      await api.syncNow();
+      load();
+    });
+    load();
+  </script>
+</body>
+</html>

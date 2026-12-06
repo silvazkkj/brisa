@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Modo infantil — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: linear-gradient(160deg, #7c5cff, #22d3ee); color: #fff; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .wrap { max-width: 460px; text-align: center; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3); border-radius: 20px; padding: 36px 28px; }
+  .emoji { font-size: 64px; margin-bottom: 12px; }
+  h1 { font-size: 24px; margin-bottom: 10px; }
+  p { font-size: 15px; line-height: 1.6; opacity: .95; margin-bottom: 8px; }
+  .btn { background: #fff; color: #7c5cff; border: none; border-radius: 10px; padding: 11px 20px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: inherit; margin-top: 14px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="emoji">🧒</div>
+    <h1>Este site não está liberado</h1>
+    <p>O modo infantil do Brisa só deixa abrir os sites que seus pais liberaram.</p>
+    <p>Que tal voltar para um dos seus sites favoritos?</p>
+    <button class="btn" id="back">Voltar para a nova aba</button>
+  </div>
+  <script>
+    document.getElementById('back').addEventListener('click', () => {
+      if (window.brisaAPI) window.brisaAPI.navigateActive('brisa://newtab');
+      else location.href = 'newtab.html';
+    });
+  </script>
+</body>
+</html>

@@ -108,6 +108,28 @@
   #fav-list a span:last-child { color: var(--text-dim, #9aa3b2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #fav-empty { color: var(--text-dim, #9aa3b2); font-size: 13.5px; }
   #tip { color: var(--text-dim, #9aa3b2); font-size: 12.5px; text-align: center; }
+
+  /* v1.0.6: widgets da nova aba (dólar/futebol, agenda, lembretes,
+     estatísticas, notícias, RSS, apps, reabrir) */
+  #wallpaper-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; opacity: .5; }
+  body > *:not(#wallpaper-canvas) { position: relative; z-index: 1; }
+  #widgets { position: relative; z-index: 1; width: min(880px, 94vw); display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+  .widget { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.09); border-radius: 14px; padding: 14px 16px; text-align: left; }
+  .widget.wide { grid-column: 1 / -1; }
+  .widget h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim, #9aa3b2); margin: 0 0 8px; }
+  .widget div, .widget a { font-size: 13.5px; line-height: 1.6; color: var(--text, #eef0f6); }
+  .widget a { color: #9ad1ff; text-decoration: none; }
+  .widget a:hover { text-decoration: underline; }
+  .widget .muted { color: var(--text-dim, #9aa3b2); }
+  .widget-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .widget-actions input[type="text"] { flex: 1; min-width: 120px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.15); background: rgba(0,0,0,.25); color: var(--text, #eef0f6); }
+  .widget-actions input[type="time"] { padding: 6px; border-radius: 8px; border: 1px solid rgba(255,255,255,.15); background: rgba(0,0,0,.25); color: var(--text, #eef0f6); }
+  .widget .item-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+  .widget .item-row button { background: none; border: 0; color: var(--text-dim, #9aa3b2); cursor: pointer; font-size: 14px; }
+  .widget .item-row button:hover { color: #fff; }
+  #apps-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  #apps-list .app-chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 20px; background: rgba(255,255,255,.08); color: var(--text, #eef0f6); text-decoration: none; font-size: 13px; }
+  #apps-list .app-chip:hover { background: rgba(255,255,255,.15); }
 </style>
 </head>
 <body>
@@ -154,6 +176,56 @@
   <div id="favorites">
     <h2>⭐ Favoritos</h2>
     <div id="fav-list"></div>
+  </div>
+
+  <!-- v1.0.6: widgets da nova aba -->
+  <canvas id="wallpaper-canvas"></canvas>
+  <div id="widgets">
+    <div class="widget" id="w-dollar">
+      <h2>💵 Dólar &amp; ⚽ Futebol</h2>
+      <div id="dollar-line">Cotação do dólar: <span id="dollar-value">carregando...</span></div>
+      <div id="football-line">Futebol brasileiro: <span id="football-value">carregando...</span></div>
+    </div>
+    <div class="widget" id="w-calendar">
+      <h2>📅 Agenda de hoje</h2>
+      <div id="calendar-list">Carregando...</div>
+      <div class="widget-actions">
+        <input id="appt-title" type="text" placeholder="Compromisso" maxlength="80">
+        <input id="appt-time" type="time" value="09:00">
+        <button id="appt-add" class="chip-btn">＋ Adicionar</button>
+      </div>
+    </div>
+    <div class="widget" id="w-reminders">
+      <h2>⏰ Lembretes</h2>
+      <div id="reminders-list">Carregando...</div>
+      <div class="widget-actions">
+        <input id="rem-text" type="text" placeholder="Lembrar de..." maxlength="120">
+        <input id="rem-time" type="time" value="18:00">
+        <button id="rem-add" class="chip-btn">＋ Lembrar</button>
+      </div>
+    </div>
+    <div class="widget" id="w-stats">
+      <h2>📊 Suas estatísticas</h2>
+      <div id="stats-line">Carregando...</div>
+      <div class="widget-actions"><button id="stats-reset" class="chip-btn">Zerar estatísticas</button></div>
+    </div>
+    <div class="widget wide" id="w-news">
+      <h2>📰 Notícias — Brasil e Montes Claros</h2>
+      <div id="news-list">Carregando notícias...</div>
+    </div>
+    <div class="widget wide" id="w-rss">
+      <h2>📰 Meus feeds RSS</h2>
+      <div id="rss-list">Carregando...</div>
+    </div>
+    <div class="widget wide" id="w-apps">
+      <h2>📱 Apps</h2>
+      <div id="apps-list"></div>
+    </div>
+    <div class="widget wide" id="w-closed">
+      <h2>🕘 Reabrir — de onde você parou</h2>
+      <div id="closed-list">Carregando...</div>
+      <div class="widget-actions"><button id="closed-reopen-all" class="chip-btn">Reabrir todas</button></div>
+    </div>
   </div>
 
   <div id="tip">🛡️ Bloqueador de anúncios e rastreadores • 🔒 Modo somente-HTTPS ativo</div>
@@ -483,6 +555,380 @@
     }
     loadFavs();
     if (api) api.onBookmarksUpdated(loadFavs);
+
+    // ======================================================================
+    // v1.0.6 — widgets da nova aba
+    // ======================================================================
+
+    // --- Dólar (BCB) e futebol brasileiro (lote 2) ---
+    async function loadDollar() {
+      const el = document.getElementById('dollar-value');
+      try {
+        const res = await api.dollarGet();
+        if (res && res.ok && res.usd) {
+          el.textContent = 'R$ ' + Number(res.usd).toFixed(2).replace('.', ',') + (res.cached ? ' (cotação em cache)' : '');
+        } else {
+          el.textContent = 'indisponível';
+        }
+      } catch { el.textContent = 'indisponível'; }
+    }
+    async function loadFootball() {
+      const el = document.getElementById('football-value');
+      try {
+        // TheSportsDB (API pública gratuita): próximos jogos do Brasileirão.
+        const res = await fetch('https://www.thesportsdb.com/api/v1/json/3/eventsnextleague.php?id=4328');
+        if (!res.ok) throw new Error('API fora do ar');
+        const data = await res.json();
+        const evs = (data.events || []).slice(0, 3);
+        if (!evs.length) throw new Error('sem jogos');
+        el.textContent = evs.map((e) => (e.strHomeTeam || '') + ' x ' + (e.strAwayTeam || '') + ' — ' + (e.dateEvent || '')).join(' • ');
+      } catch {
+        // Fallback honesto: manchetes de esporte do GE via RSS do Brisa.
+        try {
+          const r = await api.rssFetch('https://ge.globo.com/rss/ge/futebol/');
+          if (r && r.ok && r.items && r.items.length) {
+            el.textContent = r.items.slice(0, 2).map((i) => i.title).join(' • ');
+          } else {
+            el.textContent = 'indisponível';
+          }
+        } catch { el.textContent = 'indisponível'; }
+      }
+    }
+
+    // --- Estatísticas estilo Brave (lote 9) ---
+    function fmtBytes(n) {
+      if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1).replace('.', ',') + ' MB';
+      if (n >= 1024) return (n / 1024).toFixed(0) + ' KB';
+      return n + ' B';
+    }
+    async function loadStats() {
+      const el = document.getElementById('stats-line');
+      try {
+        const res = await api.statsGet();
+        if (!res || !res.ok) { el.textContent = 'Estatísticas indisponíveis.'; return; }
+        const s = res.stats;
+        el.innerHTML = '';
+        const lines = [
+          '🛡️ ' + (s.blockedTotal || 0) + ' anúncios/rastreadores bloqueados',
+          '💾 ~' + fmtBytes(s.blockedBytesEstimate || 0) + ' de dados economizados (estimativa)',
+          '🪶 ~' + fmtBytes(s.liteSavedBytesEstimate || 0) + ' economizados pelo modo lite (estimativa)',
+          '⏱️ ' + Math.round((s.browsingSecondsToday || 0) / 60) + ' min navegando hoje • ' + Math.round((s.browsingSecondsWeek || 0) / 60) + ' min esta semana',
+        ];
+        for (const l of lines) {
+          const d = document.createElement('div');
+          d.textContent = l;
+          el.appendChild(d);
+        }
+        const note = document.createElement('div');
+        note.className = 'muted';
+        note.textContent = 'Os contadores começam em zero e só sobem com uso real. Se o bloqueador estiver desligado, o contador fica em zero.';
+        el.appendChild(note);
+      } catch { el.textContent = 'Estatísticas indisponíveis.'; }
+    }
+    document.getElementById('stats-reset').addEventListener('click', async () => {
+      if (!window.confirm('Zerar todas as estatísticas?')) return;
+      await api.statsReset();
+      loadStats();
+    });
+
+    // --- Agenda / calendário (lote 8) ---
+    function todayStr() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    async function loadCalendar() {
+      const el = document.getElementById('calendar-list');
+      try {
+        const res = await api.plannerAppointmentsToday(todayStr());
+        const items = (res && res.items) || [];
+        el.innerHTML = '';
+        if (!items.length) {
+          const d = document.createElement('div');
+          d.className = 'muted';
+          d.textContent = 'nenhum compromisso hoje';
+          el.appendChild(d);
+        }
+        for (const it of items) {
+          const row = document.createElement('div');
+          row.className = 'item-row';
+          const span = document.createElement('span');
+          span.textContent = (it.time || '') + ' — ' + it.title;
+          const x = document.createElement('button');
+          x.textContent = '×';
+          x.title = 'Remover';
+          x.addEventListener('click', async () => { await api.plannerAppointmentRemove(it.id); loadCalendar(); });
+          row.appendChild(span);
+          row.appendChild(x);
+          el.appendChild(row);
+        }
+      } catch { el.textContent = 'Agenda indisponível.'; }
+    }
+    document.getElementById('appt-add').addEventListener('click', async () => {
+      const title = document.getElementById('appt-title').value.trim();
+      if (!title) return;
+      const time = document.getElementById('appt-time').value || '09:00';
+      await api.plannerAppointmentAdd({ date: todayStr(), time, title });
+      document.getElementById('appt-title').value = '';
+      loadCalendar();
+    });
+
+    // --- Lembretes (lote 9) ---
+    async function loadReminders() {
+      const el = document.getElementById('reminders-list');
+      try {
+        const res = await api.plannerReminders();
+        const items = (res && res.items) || [];
+        el.innerHTML = '';
+        if (!items.length) {
+          const d = document.createElement('div');
+          d.className = 'muted';
+          d.textContent = 'Nenhum lembrete — crie um abaixo.';
+          el.appendChild(d);
+        }
+        for (const it of items) {
+          const row = document.createElement('div');
+          row.className = 'item-row';
+          const span = document.createElement('span');
+          span.textContent = '⏰ ' + it.text + ' — ' + new Date(it.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+          const done = document.createElement('button');
+          done.textContent = '✓';
+          done.title = 'Concluir';
+          done.addEventListener('click', async () => { await api.plannerReminderComplete(it.id); loadReminders(); });
+          const snooze = document.createElement('button');
+          snooze.textContent = '＋10 min';
+          snooze.title = 'Adiar 10 minutos';
+          snooze.addEventListener('click', async () => { await api.plannerReminderSnooze(it.id, 10); loadReminders(); });
+          row.appendChild(span);
+          row.appendChild(done);
+          row.appendChild(snooze);
+          el.appendChild(row);
+        }
+      } catch { el.textContent = 'Lembretes indisponíveis.'; }
+    }
+    document.getElementById('rem-add').addEventListener('click', async () => {
+      const text = document.getElementById('rem-text').value.trim();
+      if (!text) return;
+      const time = document.getElementById('rem-time').value || '18:00';
+      const [hh, mm] = time.split(':').map(Number);
+      const at = new Date();
+      at.setHours(hh || 18, mm || 0, 0, 0);
+      if (at.getTime() < Date.now()) at.setDate(at.getDate() + 1);
+      await api.plannerReminderAdd({ text, at: at.toISOString() });
+      document.getElementById('rem-text').value = '';
+      loadReminders();
+    });
+    if (api && api.onReminderDue) api.onReminderDue(() => loadReminders());
+
+    // --- Feed de notícias (lote 2): RSS públicos, sem inventar notícia ---
+    async function loadNews() {
+      const el = document.getElementById('news-list');
+      const feeds = [
+        { url: 'https://g1.globo.com/rss/g1/', label: 'Brasil (G1)' },
+        { url: 'https://g1.globo.com/mg/grande-minas/rss/g1/', label: 'Montes Claros (G1 Grande Minas)' },
+      ];
+      el.innerHTML = '';
+      let any = false;
+      for (const f of feeds) {
+        try {
+          const res = await api.rssFetch(f.url);
+          if (res && res.ok && res.items && res.items.length) {
+            any = true;
+            const h = document.createElement('div');
+            h.className = 'muted';
+            h.textContent = f.label;
+            el.appendChild(h);
+            for (const it of res.items.slice(0, 4)) {
+              const a = document.createElement('a');
+              a.href = it.link;
+              a.textContent = it.title;
+              a.style.display = 'block';
+              el.appendChild(a);
+            }
+          }
+        } catch { /* este feed falhou; os outros continuam */ }
+      }
+      if (!any) {
+        const d = document.createElement('div');
+        d.className = 'muted';
+        d.textContent = 'Nenhuma notícia disponível agora — verifique sua conexão.';
+        el.appendChild(d);
+      }
+    }
+
+    // --- Feeds RSS do usuário (lote 9) ---
+    async function loadRssFeeds() {
+      const el = document.getElementById('rss-list');
+      try {
+        const res = await api.rssFeedsGet();
+        const feeds = (res && res.feeds) || [];
+        el.innerHTML = '';
+        if (!feeds.length) {
+          const d = document.createElement('div');
+          d.className = 'muted';
+          d.textContent = 'Nenhum feed adicionado — adicione em Configurações.';
+          el.appendChild(d);
+          return;
+        }
+        for (const f of feeds) {
+          const h = document.createElement('div');
+          h.className = 'muted';
+          h.textContent = f.url;
+          el.appendChild(h);
+          try {
+            const r = await api.rssFetch(f.url);
+            if (r && r.ok && r.items) {
+              for (const it of r.items.slice(0, 3)) {
+                const a = document.createElement('a');
+                a.href = it.link;
+                a.textContent = it.title;
+                a.style.display = 'block';
+                el.appendChild(a);
+              }
+            } else {
+              const err = document.createElement('div');
+              err.className = 'muted';
+              err.textContent = '⚠️ Este feed falhou: ' + (r.error || 'erro desconhecido');
+              el.appendChild(err);
+            }
+          } catch (e) {
+            const err = document.createElement('div');
+            err.className = 'muted';
+            err.textContent = '⚠️ Este feed falhou.';
+            el.appendChild(err);
+          }
+        }
+      } catch { el.textContent = 'Feeds indisponíveis.'; }
+    }
+
+    // --- Atalhos de apps (lote 10) ---
+    const DEFAULT_APPS = [
+      { name: 'YouTube', url: 'https://www.youtube.com', ico: '▶️' },
+      { name: 'Gmail', url: 'https://mail.google.com', ico: '✉️' },
+      { name: 'Drive', url: 'https://drive.google.com', ico: '📁' },
+      { name: 'WhatsApp Web', url: 'https://web.whatsapp.com', ico: '💬' },
+      { name: 'Instagram', url: 'https://www.instagram.com', ico: '📸' },
+    ];
+    async function loadApps() {
+      const el = document.getElementById('apps-list');
+      el.innerHTML = '';
+      let apps = [...DEFAULT_APPS];
+      try {
+        const s = await api.getSettings();
+        const user = (s.settings.appShortcuts) || [];
+        apps = apps.concat(user);
+      } catch { /* só os padrões */ }
+      for (const a of apps) {
+        const chip = document.createElement('a');
+        chip.className = 'app-chip';
+        chip.href = a.url;
+        chip.textContent = (a.ico || '🌐') + ' ' + a.name;
+        el.appendChild(chip);
+      }
+    }
+
+    // --- Continuar de onde parou (lote 10) ---
+    async function loadClosedTabs() {
+      const el = document.getElementById('closed-list');
+      try {
+        const res = await api.closedTabsGet();
+        const items = (res && res.items) || [];
+        el.innerHTML = '';
+        if (!items.length) {
+          const d = document.createElement('div');
+          d.className = 'muted';
+          d.textContent = 'Nenhuma aba fechada recentemente.';
+          el.appendChild(d);
+          return;
+        }
+        for (const it of items.slice(0, 6)) {
+          const row = document.createElement('div');
+          row.className = 'item-row';
+          const a = document.createElement('a');
+          a.href = it.url;
+          a.textContent = (it.title || it.url) + ' — fechada às ' + new Date(it.closedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+          const b = document.createElement('button');
+          b.textContent = 'Reabrir';
+          b.addEventListener('click', async (e) => {
+            e.preventDefault();
+            await api.closedTabsReopen(it.url);
+            loadClosedTabs();
+          });
+          row.appendChild(a);
+          row.appendChild(b);
+          el.appendChild(row);
+        }
+      } catch { el.textContent = 'Não foi possível carregar.'; }
+    }
+    document.getElementById('closed-reopen-all').addEventListener('click', async () => {
+      await api.closedTabsReopenAll();
+      loadClosedTabs();
+    });
+
+    // --- Papel de parede animado (lote 5): canvas leve, por cima do fundo ---
+    function startAnimatedWallpaper(mode, batterySaver) {
+      const canvas = document.getElementById('wallpaper-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!mode || mode === 'off' || batterySaver) {
+        canvas.style.display = 'none';
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        return;
+      }
+      canvas.style.display = 'block';
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const particles = [];
+      for (let i = 0; i < 40; i++) {
+        particles.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, s: 1 + Math.random() * 2, v: 0.3 + Math.random() * 0.8, phase: Math.random() * Math.PI * 2 });
+      }
+      let raf = null;
+      const draw = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = 'rgba(255,255,255,.35)';
+        for (const p of particles) {
+          if (mode === 'wind') {
+            p.x += p.v * 2;
+            p.y += Math.sin(p.phase + Date.now() / 1500) * 0.4;
+            if (p.x > canvas.width + 10) { p.x = -10; p.y = Math.random() * canvas.height; }
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.s, 0, Math.PI * 2);
+            ctx.fill();
+          } else { // waves
+            const y = canvas.height * 0.75 + Math.sin(p.x / 90 + Date.now() / 1200 + p.phase) * 18;
+            ctx.beginPath();
+            ctx.arc(p.x, y, p.s * 1.5, 0, Math.PI * 2);
+            ctx.fill();
+            p.x += p.v;
+            if (p.x > canvas.width + 10) p.x = -10;
+          }
+        }
+        raf = requestAnimationFrame(draw);
+      };
+      draw();
+      canvas._stop = () => { if (raf) cancelAnimationFrame(raf); };
+    }
+    async function initWallpaper() {
+      try {
+        const res = await api.getSettings();
+        const mode = (res.settings.animatedWallpaper) || 'off';
+        const batterySaver = res.settings.batterySaver !== false && res.settings.extremeBatterySaver;
+        startAnimatedWallpaper(mode, batterySaver);
+      } catch { /* sem animação */ }
+    }
+
+    loadDollar();
+    loadFootball();
+    loadStats();
+    loadCalendar();
+    loadReminders();
+    loadNews();
+    loadRssFeeds();
+    loadApps();
+    loadClosedTabs();
+    initWallpaper();
+    setInterval(loadDollar, 10 * 60 * 1000);
+    setInterval(loadNews, 30 * 60 * 1000);
+    setInterval(loadFootball, 15 * 60 * 1000);
   </script>
 </body>
 </html>

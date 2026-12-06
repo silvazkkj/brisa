@@ -31,9 +31,23 @@
     <div id="url"></div>
     <div id="status">Gerando o QR code...</div>
     <p class="note">O QR code é gerado neste computador, sem enviar o endereço para nenhum servidor.</p>
+
+    <!-- v1.0.6, lote 10: ler QR code com a câmera (jsQR, local) -->
+    <div style="margin-top:20px;border-top:1px solid var(--border,#2c3040);padding-top:18px">
+      <h2 style="font-size:16px;margin-bottom:6px">📷 Ler QR code com a câmera</h2>
+      <p class="sub">Aponte a câmera para um QR code e o Brisa abre o link.</p>
+      <button id="btn-camera" style="background:#7c5cff;color:#fff;border:0;border-radius:9px;padding:10px 18px;font-size:14px;cursor:pointer;font-family:inherit">Ler com a câmera</button>
+      <button id="btn-camera-stop" style="display:none;background:var(--bg-3,#232736);color:var(--text,#eef0f6);border:1px solid var(--border,#2c3040);border-radius:9px;padding:10px 18px;font-size:14px;cursor:pointer;font-family:inherit">Parar câmera</button>
+      <div id="camera-box" style="display:none;margin-top:14px">
+        <video id="camera-video" autoplay playsinline style="width:100%;border-radius:12px;background:#000"></video>
+        <canvas id="camera-canvas" style="display:none"></canvas>
+        <div id="camera-status" style="font-size:13.5px;color:var(--text-dim,#9aa3b2);margin-top:8px">Apontando a câmera para o QR code...</div>
+      </div>
+    </div>
   </div>
 
   <script src="theme.js"></script>
+  <script src="assets/jsqr/jsQR.js"></script>
   <script>
     const api = window.brisaAPI;
     const $ = (id) => document.getElementById(id);
@@ -57,6 +71,72 @@
       }
     }
     load();
+
+    // --- Ler QR code com a câmera (v1.0.6, lote 10) ---
+    let cameraStream = null;
+    let cameraRaf = null;
+    function stopCamera() {
+      if (cameraRaf) { cancelAnimationFrame(cameraRaf); cameraRaf = null; }
+      if (cameraStream) { cameraStream.getTracks().forEach((t) => t.stop()); cameraStream = null; }
+      document.getElementById('camera-box').style.display = 'none';
+      document.getElementById('btn-camera-stop').style.display = 'none';
+      document.getElementById('btn-camera').style.display = '';
+    }
+    document.getElementById('btn-camera-stop').addEventListener('click', stopCamera);
+    document.getElementById('btn-camera').addEventListener('click', async () => {
+      const status = document.getElementById('camera-status');
+      if (typeof jsQR !== 'function') {
+        status.textContent = 'Leitor de QR indisponível (biblioteca jsQR não carregada).';
+        document.getElementById('camera-box').style.display = 'block';
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.textContent = 'Câmera indisponível neste aparelho.';
+        document.getElementById('camera-box').style.display = 'block';
+        return;
+      }
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      } catch (e) {
+        document.getElementById('camera-box').style.display = 'block';
+        status.textContent = 'Câmera indisponível — verifique a permissão de câmera do Brisa.';
+        return;
+      }
+      const video = document.getElementById('camera-video');
+      const canvas = document.getElementById('camera-canvas');
+      video.srcObject = cameraStream;
+      await video.play().catch(() => {});
+      document.getElementById('camera-box').style.display = 'block';
+      document.getElementById('btn-camera').style.display = 'none';
+      document.getElementById('btn-camera-stop').style.display = '';
+      status.textContent = 'Apontando a câmera para o QR code...';
+      const scan = () => {
+        if (!cameraStream) return;
+        try {
+          if (video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(imageData.data, imageData.width, imageData.height);
+            if (code && code.data) {
+              status.textContent = 'QR lido: ' + code.data;
+              stopCamera();
+              const target = String(code.data).trim();
+              if (/^https?:\/\//.test(target)) {
+                if (api) api.navigateActive(target);
+              } else {
+                alert('QR code lido: ' + target);
+              }
+              return;
+            }
+          }
+        } catch (e) { /* tenta de novo no próximo frame */ }
+        cameraRaf = requestAnimationFrame(scan);
+      };
+      scan();
+    });
   </script>
 </body>
 </html>

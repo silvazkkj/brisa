@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>PDF — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #525659; color: #eef0f6; min-height: 100vh; display: flex; flex-direction: column; }
+  #toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #323639; position: sticky; top: 0; z-index: 10; flex-wrap: wrap; }
+  #toolbar .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+  .tbtn { background: #4a4e52; color: #fff; border: 1px solid #5f6368; border-radius: 7px; padding: 6px 10px; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .tbtn:hover { background: #5f6368; }
+  .tbtn.active { background: #7c5cff; border-color: #7c5cff; }
+  .tbtn.primary { background: #7c5cff; border-color: #7c5cff; font-weight: 600; }
+  #status { padding: 8px 12px; font-size: 13px; color: #d7dae0; background: #323639; }
+  #pages { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .page { position: relative; line-height: 0; box-shadow: 0 4px 18px rgba(0,0,0,.45); background: #fff; }
+  .page canvas { display: block; }
+  .page .overlay { position: absolute; inset: 0; }
+  .hl { position: absolute; background: rgba(255, 235, 59, .45); border-radius: 2px; cursor: pointer; }
+  .note-mark { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #ff9800; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; transform: translate(-50%, -50%); }
+  #note-panel { position: fixed; right: 16px; top: 64px; width: 300px; max-height: 70vh; overflow: auto; background: #1a1d27; border: 1px solid #2c3040; border-radius: 12px; padding: 14px; z-index: 20; display: none; }
+  #note-panel h3 { font-size: 14px; margin-bottom: 10px; }
+  #note-panel .an { border-bottom: 1px solid #2c3040; padding: 8px 0; font-size: 13px; }
+  #note-panel .an b { display: block; margin-bottom: 2px; }
+  #note-panel .an span { color: #9aa3b2; }
+  #note-panel .rm { background: none; border: none; color: #ff8a8a; cursor: pointer; font-size: 12px; font-family: inherit; float: right; }
+</style>
+</head>
+<body>
+  <div id="toolbar">
+    <span class="title" id="doc-title">Carregando PDF...</span>
+    <button class="tbtn" id="zoom-out">A−</button>
+    <span id="zoom-label" style="font-size:13px">100%</span>
+    <button class="tbtn" id="zoom-in">A+</button>
+    <button class="tbtn" id="tool-hl" title="Realçar texto (arraste sobre o PDF)">🖍 Realçar</button>
+    <button class="tbtn" id="tool-note" title="Adicionar anotação (clique no PDF)">📝 Anotação</button>
+    <button class="tbtn" id="toggle-notes">Anotações (<span id="notes-count">0</span>)</button>
+    <button class="tbtn primary" id="save-pdf">💾 Salvar PDF</button>
+  </div>
+  <div id="status">Abrindo o documento...</div>
+  <div id="pages"></div>
+  <div id="note-panel">
+    <h3>📝 Anotações neste PDF</h3>
+    <div id="notes-list"></div>
+  </div>
+  <script src="assets/pdfjs/pdf.js"></script>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'assets/pdfjs/pdf.worker.js';
+    const source = decodeURIComponent((location.hash || '').slice(1));
+    const statusEl = document.getElementById('status');
+    const pagesEl = document.getElementById('pages');
+    let pdfDoc = null;
+    let zoom = 1.2;
+    let tool = null;
+    let annotations = [];
+    let docId = '';
+    let docTitle = '';
+
+    function keyOf(src) {
+      let h = 0;
+      for (const c of String(src)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+      return 'pdf-' + h.toString(36);
+    }
+    async function loadAnnotations() {
+      const res = await api.pdfAnnotationsGet(docId);
+      annotations = (res && res.ok) ? res.annotations : [];
+      document.getElementById('notes-count').textContent = annotations.length;
+      renderNotesList();
+    }
+    async function saveAnnotations() {
+      await api.pdfAnnotationsSave(docId, annotations);
+      document.getElementById('notes-count').textContent = annotations.length;
+      renderNotesList();
+    }
+    function renderNotesList() {
+      const list = document.getElementById('notes-list');
+      list.innerHTML = '';
+      if (!annotations.length) { list.innerHTML = '<div style="color:#9aa3b2;font-size:13px">Nenhuma anotação ainda. Use "Realçar" ou "Anotação" na barra acima.</div>'; return; }
+      for (const a of annotations) {
+        const div = document.createElement('div');
+        div.className = 'an';
+        const b = document.createElement('b');
+        b.textContent = (a.type === 'highlight' ? '🖍 Realce' : '📝 Nota') + ' — página ' + a.page;
+        const s = document.createElement('span');
+        s.textContent = a.text || '(sem texto)';
+        const rm = document.createElement('button');
+        rm.className = 'rm'; rm.textContent = 'Excluir';
+        rm.addEventListener('click', async () => { annotations = annotations.filter((x) => x !== a); await saveAnnotations(); renderPages(); });
+        div.append(rm, b, s);
+        list.appendChild(div);
+      }
+    }
+    function overlayFor(pageNum, pageDiv) {
+      const ov = document.createElement('div');
+      ov.className = 'overlay';
+      for (const a of annotations.filter((x) => x.page === pageNum)) {
+        if (a.type === 'highlight') {
+          const hl = document.createElement('div');
+          hl.className = 'hl';
+          hl.style.left = (a.x * 100) + '%'; hl.style.top = (a.y * 100) + '%';
+          hl.style.width = (a.w * 100) + '%'; hl.style.height = (a.h * 100) + '%';
+          hl.title = a.text || 'Realce';
+          ov.appendChild(hl);
+        } else {
+          const mk = document.createElement('div');
+          mk.className = 'note-mark';
+          mk.style.left = (a.x * 100) + '%'; mk.style.top = (a.y * 100) + '%';
+          mk.textContent = '✎';
+          mk.title = a.text || 'Anotação';
+          mk.addEventListener('click', (e) => { e.stopPropagation(); alert('📝 Página ' + a.page + ':\n\n' + (a.text || '')); });
+          ov.appendChild(mk);
+        }
+      }
+      return ov;
+    }
+    async function renderPages() {
+      pagesEl.innerHTML = '';
+      if (!pdfDoc) return;
+      for (let n = 1; n <= pdfDoc.numPages; n++) {
+        const page = await pdfDoc.getPage(n);
+        const viewport = page.getViewport({ scale: zoom });
+        const div = document.createElement('div');
+        div.className = 'page';
+        div.style.width = viewport.width + 'px';
+        div.style.height = viewport.height + 'px';
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width; canvas.height = viewport.height;
+        div.appendChild(canvas);
+        div.appendChild(overlayFor(n, div));
+        pagesEl.appendChild(div);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        attachDraw(div, n);
+      }
+      statusEl.textContent = 'PDF com ' + pdfDoc.numPages + ' página(s) — ' + (annotations.length ? annotations.length + ' anotação(ões) salva(s).' : 'sem anotações ainda.');
+    }
+    function attachDraw(pageDiv, pageNum) {
+      const ov = pageDiv.querySelector('.overlay');
+      let start = null;
+      ov.addEventListener('mousedown', (e) => {
+        if (!tool) return;
+        const r = ov.getBoundingClientRect();
+        start = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+        if (tool === 'note') {
+          const text = window.prompt('Anotação na página ' + pageNum + ':');
+          if (text && text.trim()) {
+            annotations.push({ page: pageNum, type: 'note', x: start.x, y: start.y, w: 0, h: 0, text: text.trim() });
+            saveAnnotations().then(renderPages);
+          }
+          start = null;
+        }
+        e.preventDefault();
+      });
+      ov.addEventListener('mouseup', async (e) => {
+        if (!tool || tool !== 'highlight' || !start) return;
+        const r = ov.getBoundingClientRect();
+        const end = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+        const w = Math.abs(end.x - start.x), h = Math.abs(end.y - start.y);
+        if (w > 0.01 && h > 0.005) {
+          annotations.push({ page: pageNum, type: 'highlight', x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w, h, text: '' });
+          await saveAnnotations();
+          renderPages();
+        }
+        start = null;
+      });
+    }
+    function setTool(t) {
+      tool = (tool === t) ? null : t;
+      document.getElementById('tool-hl').classList.toggle('active', tool === 'highlight');
+      document.getElementById('tool-note').classList.toggle('active', tool === 'note');
+    }
+    document.getElementById('tool-hl').addEventListener('click', () => setTool('highlight'));
+    document.getElementById('tool-note').addEventListener('click', () => setTool('note'));
+    document.getElementById('toggle-notes').addEventListener('click', () => {
+      const p = document.getElementById('note-panel');
+      p.style.display = p.style.display === 'block' ? 'none' : 'block';
+    });
+    document.getElementById('zoom-in').addEventListener('click', () => { zoom = Math.min(3, +(zoom + 0.2).toFixed(2)); document.getElementById('zoom-label').textContent = Math.round(zoom / 1.2 * 100) + '%'; renderPages(); });
+    document.getElementById('zoom-out').addEventListener('click', () => { zoom = Math.max(0.5, +(zoom - 0.2).toFixed(2)); document.getElementById('zoom-label').textContent = Math.round(zoom / 1.2 * 100) + '%'; renderPages(); });
+    document.getElementById('save-pdf').addEventListener('click', async () => {
+      const res = await api.pdfSaveCopy(source);
+      statusEl.textContent = res && res.ok ? 'PDF salvo em ' + res.savePath + ' ✓ (as anotações ficam guardadas no Brisa, por arquivo)' : 'Não foi possível salvar: ' + ((res && res.error) || 'erro');
+    });
+    (async () => {
+      if (!source) { statusEl.textContent = 'Nenhum PDF informado.'; return; }
+      docId = keyOf(source);
+      docTitle = source.split('/').pop().split('\\').pop() || 'Documento PDF';
+      document.getElementById('doc-title').textContent = '📄 ' + docTitle;
+      try {
+        let data;
+        if (/^https?:\/\//i.test(source)) {
+          data = source; // pdf.js busca a URL
+        } else {
+          const res = await api.pdfGetBytes(source);
+          if (!res || !res.ok) throw new Error((res && res.error) || 'Não foi possível ler o arquivo.');
+          const bin = atob(res.base64);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          data = arr;
+        }
+        pdfDoc = await pdfjsLib.getDocument(data).promise;
+        await loadAnnotations();
+        await renderPages();
+      } catch (err) {
+        statusEl.textContent = 'Não foi possível abrir este PDF: ' + (err.message || err);
+      }
+    })();
+  </script>
+</body>
+</html>

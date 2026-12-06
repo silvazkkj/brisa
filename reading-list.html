@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Lista de leitura — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 36px 24px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 20px; }
+  #list { display: flex; flex-direction: column; gap: 8px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); cursor: pointer; }
+  .item:hover { background: var(--bg-3, #232736); }
+  .item .t { flex: 1; min-width: 0; }
+  .item .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .item .t span { color: var(--text-dim, #9aa3b2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  .item .rm { background: none; border: none; color: #ff8a8a; font-size: 13px; cursor: pointer; font-family: inherit; }
+  .empty { color: var(--text-dim, #9aa3b2); padding: 20px 0; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🔖 Lista de leitura</h1>
+    <p class="sub">Páginas guardadas para ler depois. Clique para abrir; o item continua na lista até você remover.</p>
+    <div id="list"></div>
+  </div>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    async function load() {
+      const res = await api.readingListGet();
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      if (!res || !res.ok || !res.items.length) {
+        list.innerHTML = '<div class="empty">Nada guardado ainda. Abra uma página e toque no 🔖 da barra de endereço para guardar para depois.</div>';
+        return;
+      }
+      for (const item of res.items) {
+        const div = document.createElement('div');
+        div.className = 'item';
+        const t = document.createElement('div'); t.className = 't';
+        const b = document.createElement('b'); b.textContent = item.title || item.url;
+        const s = document.createElement('span'); s.textContent = item.url + (item.addedAt ? ' • ' + new Date(item.addedAt).toLocaleDateString('pt-BR') : '');
+        t.append(b, s);
+        const rm = document.createElement('button'); rm.className = 'rm'; rm.textContent = 'Remover';
+        rm.addEventListener('click', async (e) => { e.stopPropagation(); await api.readingListRemove(item.url); load(); });
+        div.append(t, rm);
+        div.addEventListener('click', () => api.navigateActive(item.url));
+        list.appendChild(div);
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

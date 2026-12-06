@@ -51,6 +51,9 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
     getSettings: () => ipcRenderer.invoke('settings-get'),
     setSettings: (partial) => ipcRenderer.invoke('settings-set', partial),
     onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, data) => cb(data)),
+    // Barra limpa (v1.0.6): ações do menu ☰ — o processo principal envia
+    // a ação e a faixa reutiliza o handler do botão correspondente.
+    onMenuAction: (cb) => ipcRenderer.on('menu-action', (_e, action) => cb(action)),
 
     // Favoritos
     getBookmarks: () => ipcRenderer.invoke('bookmarks-get'),
@@ -174,6 +177,234 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
     batteryReport: (onBattery) => ipcRenderer.invoke('battery-report', onBattery),
     windowsFeaturesStatus: () => ipcRenderer.invoke('windows-features-status'),
     windowsFeaturesSync: () => ipcRenderer.invoke('windows-features-sync'),
+
+    // ---- v1.0.6 --------------------------------------------------------
+    // Sincronização PC ↔ celular (lote 1, contrato brisa-sync.json)
+    syncStatus: () => ipcRenderer.invoke('sync-status'),
+    syncEnable: (enabled) => ipcRenderer.invoke('sync-enable', enabled),
+    syncGenerateCode: () => ipcRenderer.invoke('sync-generate-code'),
+    syncSetCode: (code) => ipcRenderer.invoke('sync-set-code', code),
+    syncNow: () => ipcRenderer.invoke('sync-now'),
+    syncSendTab: (tabId) => ipcRenderer.invoke('sync-send-tab', tabId),
+    syncReceivedTabs: () => ipcRenderer.invoke('sync-received-tabs'),
+    syncOpenSentTab: (url) => ipcRenderer.invoke('sync-open-sent-tab', url),
+
+    // Barra lateral (lote 1)
+    sidebarToggle: () => ipcRenderer.invoke('sidebar-toggle'),
+    sidebarSetWidth: (w) => ipcRenderer.invoke('sidebar-set-width', w),
+    sidebarPanel: (panel) => ipcRenderer.invoke('sidebar-panel', panel),
+
+    // Abas verticais (lote 1)
+    vtabsSetWidth: (w) => ipcRenderer.invoke('vtabs-set-width', w),
+    vtabsSetCollapsed: (collapsed) => ipcRenderer.invoke('vtabs-set-collapsed', collapsed),
+
+    // Modo escuro forçado (lote 1)
+    darkmodeToggle: () => ipcRenderer.invoke('darkmode-toggle'),
+
+    // VPN (lote 1) — honesta: nunca finge estar conectada
+    vpnStatus: () => ipcRenderer.invoke('vpn-status'),
+    vpnDetect: () => ipcRenderer.invoke('vpn-detect'),
+    vpnImport: () => ipcRenderer.invoke('vpn-import'),
+    vpnRemove: (id) => ipcRenderer.invoke('vpn-remove', id),
+    vpnConnect: (id) => ipcRenderer.invoke('vpn-connect', id),
+    vpnDisconnect: () => ipcRenderer.invoke('vpn-disconnect'),
+    vpnConnectWarp: () => ipcRenderer.invoke('vpn-connect-warp'),
+
+    // Senhas vazadas — HIBP k-anonymity (lote 1)
+    passwordsCheckBreaches: () => ipcRenderer.invoke('passwords-check-breaches'),
+    onBreachProgress: (cb) => ipcRenderer.on('passwords-breach-progress', (_e, data) => cb(data)),
+
+    // Downloader de vídeo (lote 2) — só mídia direta
+    mediaList: () => ipcRenderer.invoke('media-list'),
+    mediaDownload: (url, fileName) => ipcRenderer.invoke('media-download', url, fileName),
+    pipToggle: () => ipcRenderer.invoke('pip-toggle'),
+
+    // Ler em voz alta (lote 2)
+    ttsSpeak: (rate) => ipcRenderer.invoke('tts-speak', { rate }),
+    ttsPause: () => ipcRenderer.invoke('tts-pause'),
+    ttsResume: () => ipcRenderer.invoke('tts-resume'),
+    ttsStop: () => ipcRenderer.invoke('tts-stop'),
+
+    // Tradução de legendas (lote 5)
+    subtitleTranslate: (text, from) => ipcRenderer.invoke('subtitle-translate', text, from),
+    subtitleState: () => ipcRenderer.invoke('subtitle-state'),
+
+    // Lista de leitura (lote 3)
+    readingListGet: () => ipcRenderer.invoke('reading-list-get'),
+    readingListAdd: (url, title) => ipcRenderer.invoke('reading-list-add', url, title),
+    readingListRemove: (url) => ipcRenderer.invoke('reading-list-remove', url),
+    readingListToggle: (url, title) => ipcRenderer.invoke('reading-list-toggle', url, title),
+
+    // Notas por site (lote 4)
+    notesGet: (url) => ipcRenderer.invoke('notes-get', url),
+    notesSet: (url, title, text) => ipcRenderer.invoke('notes-set', url, title, text),
+    notesDelete: (url) => ipcRenderer.invoke('notes-delete', url),
+    notesList: () => ipcRenderer.invoke('notes-list'),
+    notesHas: (url) => ipcRenderer.invoke('notes-has', url),
+
+    // Gestos do mouse (lote 3)
+    mouseGesture: (sequence) => ipcRenderer.invoke('mouse-gesture', sequence),
+
+    // Workspaces (lote 5)
+    workspacesList: () => ipcRenderer.invoke('workspaces-list'),
+    workspacesCreate: (name, color) => ipcRenderer.invoke('workspaces-create', name, color),
+    workspacesRename: (id, name) => ipcRenderer.invoke('workspaces-rename', id, name),
+    workspacesDelete: (id) => ipcRenderer.invoke('workspaces-delete', id),
+    workspacesSwitch: (id) => ipcRenderer.invoke('workspaces-switch', id),
+
+    // Sessões (lote 8)
+    sessionsList: () => ipcRenderer.invoke('sessions-list'),
+    sessionsSaveCurrent: (name) => ipcRenderer.invoke('sessions-save-current', name),
+    sessionsRestore: (id) => ipcRenderer.invoke('sessions-restore', id),
+    sessionsDelete: (id) => ipcRenderer.invoke('sessions-delete', id),
+
+    // Modo de foco (lote 5)
+    focusStatus: () => ipcRenderer.invoke('focus-status'),
+    focusStart: () => ipcRenderer.invoke('focus-start'),
+    focusPause: () => ipcRenderer.invoke('focus-pause'),
+    focusResume: () => ipcRenderer.invoke('focus-resume'),
+    focusStop: () => ipcRenderer.invoke('focus-stop'),
+    focusBlockedAdd: (host) => ipcRenderer.invoke('focus-blocked-add', host),
+    focusBlockedRemove: (host) => ipcRenderer.invoke('focus-blocked-remove', host),
+
+    // Modo infantil (lote 6)
+    kidStatus: () => ipcRenderer.invoke('kid-status'),
+    kidSetPin: (pin) => ipcRenderer.invoke('kid-set-pin', pin),
+    kidSetEnabled: (enabled, pin) => ipcRenderer.invoke('kid-set-enabled', enabled, pin),
+    kidCheckPin: (pin) => ipcRenderer.invoke('kid-check-pin', pin),
+    kidSetSites: (sites) => ipcRenderer.invoke('kid-set-sites', sites),
+
+    // Atalhos personalizáveis (lote 4)
+    keyshortcutsGet: () => ipcRenderer.invoke('keyshortcuts-get'),
+    keyshortcutsSet: (actionId, combo) => ipcRenderer.invoke('keyshortcuts-set', actionId, combo),
+    keyshortcutsReset: () => ipcRenderer.invoke('keyshortcuts-reset'),
+    tabReopen: () => ipcRenderer.invoke('tab-reopen'),
+
+    // Gerador de senha (lote 4)
+    passwordGenerate: (options) => ipcRenderer.invoke('password-generate', options),
+    passwordsSaveGenerated: (data) => ipcRenderer.invoke('passwords-save-generated', data),
+
+    // Dicionário (lote 6)
+    dictionaryLookup: (word) => ipcRenderer.invoke('dictionary-lookup', word),
+
+    // Prévia de segurança do link (lotes 8 e 9)
+    linkSafety: (url) => ipcRenderer.invoke('link-safety', url),
+    notificationBlockedCount: () => ipcRenderer.invoke('notification-blocked-count'),
+
+    // Calculadora/conversor na barra de endereço (lote 5)
+    omniboxSuggest: (text) => ipcRenderer.invoke('omnibox-suggest', text),
+    currencyRate: () => ipcRenderer.invoke('currency-rate'),
+
+    // Modo lite (lote 4)
+    liteStats: () => ipcRenderer.invoke('lite-stats'),
+    liteReset: () => ipcRenderer.invoke('lite-reset'),
+
+    // Mineração de cripto (lote 6)
+    minerStatus: () => ipcRenderer.invoke('miner-status'),
+    onMinerAlert: (cb) => ipcRenderer.on('miner-alert', (_e, data) => cb(data)),
+
+    // Tela dividida (lote 7)
+    splitToggle: (otherTabId) => ipcRenderer.invoke('split-toggle', otherTabId),
+    splitClose: () => ipcRenderer.invoke('split-close'),
+    splitSetRatio: (ratio) => ipcRenderer.invoke('split-set-ratio', ratio),
+
+    // Botão de pânico (lote 7)
+    panicToggle: () => ipcRenderer.invoke('panic-toggle'),
+    onPanicState: (cb) => ipcRenderer.on('panic-state', (_e, data) => cb(data)),
+
+    // Impressão limpa / PDF (lotes 7 e 10)
+    printClean: () => ipcRenderer.invoke('print-clean'),
+    printPdf: () => ipcRenderer.invoke('print-pdf'),
+
+    // Busca na página (lote 10)
+    findStart: (text) => ipcRenderer.invoke('find-start', text),
+    findNext: (text) => ipcRenderer.invoke('find-next', text),
+    findPrev: (text) => ipcRenderer.invoke('find-prev', text),
+    findStop: () => ipcRenderer.invoke('find-stop'),
+    onFindResult: (cb) => ipcRenderer.on('find-result', (_e, data) => cb(data)),
+
+    // Volume por aba (lote 8)
+    tabMute: (tabId, muted) => ipcRenderer.invoke('tab-mute', tabId, muted),
+    tabVolume: (tabId, volume) => ipcRenderer.invoke('tab-volume', tabId, volume),
+
+    // Downloads — pausa/retomada (lote 6)
+    downloadPause: (id) => ipcRenderer.invoke('download-pause', id),
+    downloadResume: (id) => ipcRenderer.invoke('download-resume', id),
+    downloadCancel: (id) => ipcRenderer.invoke('download-cancel', id),
+
+    // Cookies por site (lote 10)
+    cookiesList: () => ipcRenderer.invoke('cookies-list'),
+    cookiesDeleteSite: (domain) => ipcRenderer.invoke('cookies-delete-site', domain),
+    cookiesDeleteAll: () => ipcRenderer.invoke('cookies-delete-all'),
+
+    // Endereço (lote 9) — só endereço, nada de cartão
+    addressGet: () => ipcRenderer.invoke('address-get'),
+    addressSet: (patch) => ipcRenderer.invoke('address-set', patch),
+    addressClear: () => ipcRenderer.invoke('address-clear'),
+
+    // Estatísticas (lote 9)
+    statsGet: () => ipcRenderer.invoke('stats-get'),
+    statsReset: () => ipcRenderer.invoke('stats-reset'),
+
+    // Calendário e lembretes (lotes 8 e 9)
+    plannerAppointments: () => ipcRenderer.invoke('planner-appointments'),
+    plannerAppointmentsToday: (dateStr) => ipcRenderer.invoke('planner-appointments-today', dateStr),
+    plannerAppointmentAdd: (data) => ipcRenderer.invoke('planner-appointment-add', data),
+    plannerAppointmentRemove: (id) => ipcRenderer.invoke('planner-appointment-remove', id),
+    plannerReminders: () => ipcRenderer.invoke('planner-reminders'),
+    plannerReminderAdd: (data) => ipcRenderer.invoke('planner-reminder-add', data),
+    plannerReminderComplete: (id) => ipcRenderer.invoke('planner-reminder-complete', id),
+    plannerReminderSnooze: (id, minutes) => ipcRenderer.invoke('planner-reminder-snooze', id, minutes),
+    plannerReminderRemove: (id) => ipcRenderer.invoke('planner-reminder-remove', id),
+    onReminderDue: (cb) => ipcRenderer.on('reminder-due', (_e, data) => cb(data)),
+    onFocusTransition: (cb) => ipcRenderer.on('focus-transition', (_e, data) => cb(data)),
+
+    // Feeds RSS (lote 9)
+    rssFeedsGet: () => ipcRenderer.invoke('rss-feeds-get'),
+    rssFeedsAdd: (url) => ipcRenderer.invoke('rss-feeds-add', url),
+    rssFeedsRemove: (url) => ipcRenderer.invoke('rss-feeds-remove', url),
+    rssFetch: (url) => ipcRenderer.invoke('rss-fetch', url),
+
+    // Dólar (lote 2)
+    dollarGet: () => ipcRenderer.invoke('dollar-get'),
+
+    // Backup automático (lote 8)
+    backupAutoStatus: () => ipcRenderer.invoke('backup-auto-status'),
+    backupAutoToggle: (enabled) => ipcRenderer.invoke('backup-auto-toggle', enabled),
+
+    // Abas fechadas (lote 10)
+    closedTabsGet: () => ipcRenderer.invoke('closed-tabs-get'),
+    closedTabsReopen: (url) => ipcRenderer.invoke('closed-tabs-reopen', url),
+    closedTabsReopenAll: () => ipcRenderer.invoke('closed-tabs-reopen-all'),
+
+    // Extensões recomendadas / em alta (lotes 8 e 10)
+    extensionsRecommended: () => ipcRenderer.invoke('extensions-recommended'),
+    extensionsTrending: () => ipcRenderer.invoke('extensions-trending'),
+
+    // PDF com anotações (lote 5)
+    pdfGetBytes: (filePath) => ipcRenderer.invoke('pdf-get-bytes', filePath),
+    pdfAnnotationsGet: (docId) => ipcRenderer.invoke('pdf-annotations-get', docId),
+    pdfAnnotationsSave: (docId, annotations) => ipcRenderer.invoke('pdf-annotations-save', docId, annotations),
+    pdfSaveCopy: (source) => ipcRenderer.invoke('pdf-save-copy', source),
+
+    // Captura com recorte e anotação (lote 3)
+    captureRegionStart: () => ipcRenderer.invoke('capture-region-start'),
+    screenshotGet: (id) => ipcRenderer.invoke('screenshot-get', id),
+    screenshotSave: (dataUrl) => ipcRenderer.invoke('screenshot-save', dataUrl),
+    screenshotCopy: (dataUrl) => ipcRenderer.invoke('screenshot-copy', dataUrl),
+
+    // Compartilhar (lote 6)
+    shareWhatsapp: () => ipcRenderer.invoke('share-whatsapp'),
+    shareCopyLink: () => ipcRenderer.invoke('share-copy-link'),
+
+    // Selo de segurança (lote 7)
+    siteSecurity: () => ipcRenderer.invoke('site-security'),
+
+    // Histórico — busca por conteúdo (lote 7)
+    historySearch: (query) => ipcRenderer.invoke('history-search', query),
+
+    // Limpar tudo (lote 10)
+    clearAllData: () => ipcRenderer.invoke('clear-all-data'),
   });
 }
 
@@ -562,4 +793,542 @@ function brisaWebStoreShim() {
       if (e.target && e.target.type === 'password') setTimeout(tryAutofill, 200);
     });
   } catch (e) { /* sem gerenciador de senhas nesta página */ }
+})();
+
+// --- v1.0.6: pontes mínimas para as páginas (lotes 3–9) -------------------
+// Cada ponte expõe UM canal seguro do processo principal; o site nunca
+// fala com o processo principal diretamente.
+if (typeof location !== 'undefined' && location.protocol !== 'file:') {
+  contextBridge.exposeInMainWorld('__brisaGestures', {
+    report: (sequence) => ipcRenderer.invoke('mouse-gesture', sequence),
+  });
+  contextBridge.exposeInMainWorld('__brisaSubtitles', {
+    translateCue: (text) => ipcRenderer.invoke('subtitle-translate', text),
+  });
+  contextBridge.exposeInMainWorld('__brisaDictionary', {
+    lookup: (word) => ipcRenderer.invoke('dictionary-lookup', word),
+  });
+  contextBridge.exposeInMainWorld('__brisaLinkSafety', {
+    check: (url) => ipcRenderer.invoke('link-safety', url),
+  });
+  contextBridge.exposeInMainWorld('__brisaCurrency', {
+    rate: () => ipcRenderer.invoke('currency-rate'),
+  });
+  contextBridge.exposeInMainWorld('__brisaPasswordGen', {
+    generate: (options) => ipcRenderer.invoke('password-generate', options),
+    save: (data) => ipcRenderer.invoke('passwords-save-generated', data),
+  });
+  contextBridge.exposeInMainWorld('__brisaAddress', {
+    get: () => ipcRenderer.invoke('address-get'),
+  });
+}
+
+// Roda NO MUNDO PRINCIPAL da página. Só usa globais da página e as pontes
+// __brisa* acima. Cada função é serializada com toString() e injetada via
+// webFrame.executeJavaScriptInIsolatedWorld(0, ...) (CSP-proof) — mesmo
+// padrão da geolocalização e do shim da Web Store.
+function brisaMouseGestures(enabled) {
+  try {
+    if (!enabled || window.__brisaGesturesInstalled) return;
+    window.__brisaGesturesInstalled = true;
+    var trail = null;
+    var points = [];
+    var start = null;
+    var fired = false;
+    var moved = 0;
+    function showTrail() {
+      if (trail) return;
+      trail = document.createElement('div');
+      trail.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646';
+      trail.innerHTML = '<svg width="100%" height="100%"><polyline id="brisa-gesture-line" fill="none" stroke="#7c5cff" stroke-width="3" stroke-linecap="round" points=""/></svg>';
+      document.body.appendChild(trail);
+    }
+    function hideTrail() { if (trail) { trail.remove(); trail = null; } }
+    function dir(dx, dy) {
+      if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'R' : 'L';
+      return dy > 0 ? 'D' : 'U';
+    }
+    document.addEventListener('mousedown', function (e) {
+      if (e.button !== 2) return;
+      start = { x: e.clientX, y: e.clientY };
+      points = [{ x: e.clientX, y: e.clientY }];
+      moved = 0;
+      fired = false;
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!start) return;
+      var dx = e.clientX - start.x, dy = e.clientY - start.y;
+      moved = Math.max(moved, Math.abs(dx) + Math.abs(dy));
+      if (moved > 12) {
+        showTrail();
+        points.push({ x: e.clientX, y: e.clientY });
+        var line = trail && trail.querySelector('#brisa-gesture-line');
+        if (line) line.setAttribute('points', points.map(function (p) { return p.x + ',' + p.y; }).join(' '));
+      }
+    });
+    document.addEventListener('mouseup', function (e) {
+      if (!start || e.button !== 2) return;
+      hideTrail();
+      var seq = '';
+      var last = points[0];
+      for (var i = 1; i < points.length; i++) {
+        var p = points[i];
+        var dx = p.x - last.x, dy = p.y - last.y;
+        if (Math.abs(dx) + Math.abs(dy) < 24) continue;
+        var d = dir(dx, dy);
+        if (seq.slice(-1) !== d) seq += d;
+        last = p;
+      }
+      start = null;
+      // Clique simples (sem arrastar) continua abrindo o menu de contexto.
+      if (moved > 12 && seq) {
+        fired = true;
+        try {
+          var bridge = window.__brisaGestures;
+          if (bridge && bridge.report) bridge.report(seq);
+        } catch (err) { /* sem gesto */ }
+      }
+    });
+    document.addEventListener('contextmenu', function (e) {
+      if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; }
+    }, true);
+  } catch (e) { /* sem gestos nesta página */ }
+}
+
+function brisaCookieBanner(enabled) {
+  // Lista duplicada de cookie-banner.js (o preload não importa o módulo
+  // do processo principal — manter as duas em sincronia).
+  // CORREÇÃO: a versão anterior usava `el.offsetParent !== null` para
+  // decidir se o banner estava visível — mas offsetParent é null para
+  // elementos com position:fixed, que é como quase todo banner de cookies
+  // é feito. O banner nunca era detectado. Agora usa isVisible() com
+  // getBoundingClientRect (igual ao cookie-banner.js) e, depois de clicar
+  // em "rejeitar", esconde o banner se ele continuar visível (alguns sites
+  // só fecham o banner depois de um tempo ou nunca fecham sozinhos).
+  try {
+    if (!enabled || window.__brisaCookieInstalled) return;
+    window.__brisaCookieInstalled = true;
+    var SELECTORS = [
+      '[id*="cookie" i]', '[class*="cookie" i]', '[id*="consent" i]', '[class*="consent" i]',
+      '[id*="gdpr" i]', '[class*="gdpr" i]', '[aria-label*="cookie" i]', '[data-testid*="cookie" i]',
+    ];
+    var REJECT = ['rejeitar', 'recusar', 'rejeitar todos', 'recusar todos', 'negar', 'apenas necessários', 'só os necessários', 'reject all', 'decline', 'reject', 'deny', 'only necessary', 'essential only'];
+    function isVisible(el) {
+      if (!el || el.nodeType !== 1) return false;
+      var r = el.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) return false;
+      var cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+    }
+    function dismiss() {
+      var banners = [];
+      SELECTORS.forEach(function (sel) {
+        document.querySelectorAll(sel).forEach(function (el) {
+          if (isVisible(el) && el.innerText && el.innerText.length < 2000) banners.push(el);
+        });
+      });
+      if (!banners.length) return false;
+      banners.forEach(function (b) {
+        var btns = b.querySelectorAll('button, a, [role="button"]');
+        var clicked = false;
+        for (var i = 0; i < btns.length; i++) {
+          var t = (btns[i].innerText || '').trim().toLowerCase();
+          if (REJECT.some(function (r) { return t === r || t.indexOf(r) === 0; })) {
+            try { btns[i].click(); clicked = true; } catch (e) {}
+            break;
+          }
+        }
+        if (clicked) {
+          // O site pode não fechar o banner sozinho: garante que some.
+          setTimeout(function () { if (isVisible(b)) { try { b.style.display = 'none'; } catch (e) {} } }, 600);
+        } else {
+          try { b.style.display = 'none'; } catch (e) {}
+        }
+      });
+      return true;
+    }
+    var tries = 0;
+    var timer = setInterval(function () {
+      if (dismiss() || ++tries >= 30) clearInterval(timer);
+    }, 1000);
+    dismiss();
+    // Banners que aparecem depois (SPA): observa mudanças por 30 s.
+    try {
+      var obs = new MutationObserver(function () { dismiss(); });
+      obs.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      setTimeout(function () { obs.disconnect(); }, 30000);
+    } catch (e) {}
+  } catch (e) { /* sem bloqueio de banner nesta página */ }
+}
+
+function brisaDictionaryPopup() {
+  try {
+    if (window.__brisaDictionaryInstalled) return;
+    window.__brisaDictionaryInstalled = true;
+    var popup = null;
+    function hide() { if (popup) { popup.remove(); popup = null; } }
+    document.addEventListener('dblclick', function (e) {
+      try {
+        var sel = window.getSelection();
+        var word = sel ? String(sel.toString() || '').trim() : '';
+        if (!word || /[\s\d]/.test(word) || word.length > 40) return;
+        var bridge = window.__brisaDictionary;
+        if (!bridge || !bridge.lookup) return;
+        bridge.lookup(word).then(function (res) {
+          if (!res || !res.ok) return;
+          hide();
+          popup = document.createElement('div');
+          popup.style.cssText = 'position:fixed;z-index:2147483647;max-width:320px;background:#fff;color:#111;border:1px solid #ddd;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:12px 14px;font:14px/1.5 system-ui,sans-serif';
+          var x = Math.min(e.clientX, window.innerWidth - 340);
+          var y = Math.min(e.clientY + 12, window.innerHeight - 140);
+          popup.style.left = Math.max(8, x) + 'px';
+          popup.style.top = Math.max(8, y) + 'px';
+          var def = res.definition || 'Definição indisponível offline.';
+          var src = res.source === 'api' ? 'Dicionário Aberto' : (res.source === 'embedded' ? 'dicionário do Brisa' : '');
+          popup.innerHTML = '<strong style="font-size:15px"></strong><div style="margin-top:4px"></div><div style="margin-top:6px;font-size:11px;color:#888">Brisa · ' + src + '</div>';
+          popup.querySelector('strong').textContent = res.word;
+          popup.querySelector('div').textContent = def;
+          var close = document.createElement('button');
+          close.textContent = '×';
+          close.style.cssText = 'position:absolute;top:4px;right:8px;border:0;background:none;font-size:18px;cursor:pointer;color:#888';
+          close.onclick = hide;
+          popup.appendChild(close);
+          document.body.appendChild(popup);
+          setTimeout(function () { document.addEventListener('click', hide, { once: true }); }, 50);
+        }).catch(function () {});
+      } catch (err) { /* sem popup */ }
+    });
+  } catch (e) { /* sem dicionário nesta página */ }
+}
+
+function brisaLinkPreview() {
+  try {
+    if (window.__brisaLinkInstalled) return;
+    window.__brisaLinkInstalled = true;
+    var tip = null;
+    var timer = null;
+    function hide() { if (tip) { tip.remove(); tip = null; } }
+    document.addEventListener('mouseover', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a) return;
+      var href = a.href;
+      if (!href || href.indexOf('http') !== 0) return;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var bridge = window.__brisaLinkSafety;
+        if (!bridge || !bridge.check) return;
+        bridge.check(href).then(function (res) {
+          if (!res || !res.ok) return;
+          hide();
+          tip = document.createElement('div');
+          tip.style.cssText = 'position:fixed;z-index:2147483647;max-width:420px;background:#111;color:#fff;border-radius:8px;padding:8px 10px;font:12px/1.5 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35);word-break:break-all';
+          var badge = { seguro: '🟢 destino seguro', atencao: '🟡 atenção', perigoso: '🔴 perigoso', 'sem-info': '⚪ destino não verificado' }[res.security.verdict] || '⚪ destino não verificado';
+          var finalLine = res.finalUrl && res.finalUrl !== res.url ? '<div style="color:#9ad1ff">→ ' + res.finalUrl + '</div>' : '';
+          tip.innerHTML = '<div>' + href.replace(/</g, '&lt;') + '</div>' + finalLine + '<div style="margin-top:4px;color:#ddd">' + badge + '</div>';
+          var r = a.getBoundingClientRect();
+          tip.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 440)) + 'px';
+          tip.style.top = Math.min(r.bottom + 8, window.innerHeight - 90) + 'px';
+          document.body.appendChild(tip);
+        }).catch(function () {});
+      }, 400);
+    });
+    document.addEventListener('mouseout', function (e) {
+      if (e.target && e.target.closest && e.target.closest('a[href]')) { clearTimeout(timer); hide(); }
+    });
+    document.addEventListener('click', hide, true);
+  } catch (e) { /* sem prévia nesta página */ }
+}
+
+function brisaSelectionCurrency() {
+  try {
+    if (window.__brisaCurrencyInstalled) return;
+    window.__brisaCurrencyInstalled = true;
+    var popup = null;
+    function hide() { if (popup) { popup.remove(); popup = null; } }
+    document.addEventListener('mouseup', function () {
+      try {
+        var sel = window.getSelection();
+        var text = sel ? String(sel.toString() || '').trim() : '';
+        var m = /^(?:US\$|U\$|\$|R\$|€)\s*([\d.,]+)$/.exec(text) || /^([\d.,]+)\s*(?:dólares?|dolares?|USD|reais?|BRL|euros?|EUR)$/i.exec(text);
+        if (!m) { hide(); return; }
+        var num = parseFloat(String(m[1]).replace(/\./g, '').replace(',', '.'));
+        if (!isFinite(num) || num <= 0) { hide(); return; }
+        var isDollar = /^\s*(?:US\$|U\$|\$)/.test(text) || /dólar|USD/i.test(text);
+        var isEuro = /€|euro/i.test(text);
+        var bridge = window.__brisaCurrency;
+        if (!bridge || !bridge.rate) return;
+        bridge.rate().then(function (res) {
+          if (!res || !res.ok || !res.rates) return;
+          var rate = isEuro ? res.rates.EUR : res.rates.USD;
+          if (!rate) return;
+          var converted = num * rate;
+          hide();
+          popup = document.createElement('div');
+          popup.style.cssText = 'position:fixed;z-index:2147483647;background:#111;color:#fff;border-radius:8px;padding:8px 12px;font:13px/1.5 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)';
+          var fmt = converted.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          popup.textContent = text + ' ≈ ' + fmt + ' (cotação BCB)';
+          var r = sel.getRangeAt(0).getBoundingClientRect();
+          popup.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 260)) + 'px';
+          popup.style.top = Math.min(r.bottom + 8, window.innerHeight - 60) + 'px';
+          document.body.appendChild(popup);
+          setTimeout(hide, 6000);
+        }).catch(function () {});
+      } catch (err) { /* sem popup */ }
+    });
+  } catch (e) { /* sem conversor nesta página */ }
+}
+
+function brisaSubtitleWatch() {
+  try {
+    if (window.__brisaSubtitlesInstalled) return;
+    window.__brisaSubtitlesInstalled = true;
+    var overlay = null;
+    var lastCue = '';
+    function show(text) {
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;left:50%;bottom:48px;transform:translateX(-50%);z-index:2147483647;max-width:80%;background:rgba(0,0,0,.75);color:#fff;border-radius:6px;padding:6px 12px;font:16px/1.4 system-ui,sans-serif;text-align:center';
+        document.body.appendChild(overlay);
+      }
+      overlay.textContent = text;
+      clearTimeout(show._t);
+      show._t = setTimeout(function () { if (overlay) { overlay.remove(); overlay = null; } }, 6000);
+    }
+    function watch(video) {
+      if (!video || video.__brisaSubWatched) return;
+      video.__brisaSubWatched = true;
+      var tracks = video.textTracks;
+      if (!tracks) return;
+      for (var i = 0; i < tracks.length; i++) {
+        (function (track) {
+          try { track.mode = 'hidden'; } catch (e) {}
+          track.addEventListener('cuechange', function () {
+            try {
+              var cue = track.activeCues && track.activeCues[0];
+              if (!cue || !cue.text) return;
+              var text = String(cue.text).replace(/<[^>]+>/g, '').trim();
+              if (!text || text === lastCue) return;
+              lastCue = text;
+              var bridge = window.__brisaSubtitles;
+              if (!bridge || !bridge.translateCue) return;
+              bridge.translateCue(text).then(function (res) {
+                if (res && res.ok && res.translated) show(res.translated);
+              }).catch(function () {});
+            } catch (err) { /* sem legenda */ }
+          });
+        })(tracks[i]);
+      }
+    }
+    function scan() { document.querySelectorAll('video').forEach(watch); }
+    scan();
+    try {
+      var obs = new MutationObserver(function () { scan(); });
+      obs.observe(document.documentElement || document.body, { childList: true, subtree: true });
+    } catch (e) {}
+    // Estado para a barra de tradução: a página expõe se há legenda ativa.
+    window.__brisaSubtitleState = { available: false };
+    setInterval(function () {
+      var found = false;
+      document.querySelectorAll('video').forEach(function (v) {
+        if (!v.textTracks) return;
+        for (var i = 0; i < v.textTracks.length; i++) {
+          if (v.textTracks[i].activeCues && v.textTracks[i].activeCues.length) found = true;
+        }
+      });
+      window.__brisaSubtitleState.available = found;
+    }, 2000);
+  } catch (e) { /* sem legendas nesta página */ }
+}
+
+function brisaPipButton() {
+  try {
+    if (window.__brisaPipInstalled) return;
+    window.__brisaPipInstalled = true;
+    var btn = null;
+    function hide() { if (btn) { btn.remove(); btn = null; } }
+    document.addEventListener('mouseover', function (e) {
+      var v = e.target && e.target.closest ? e.target.closest('video') : null;
+      if (!v || v.disablePictureInPicture) return;
+      hide();
+      btn = document.createElement('button');
+      btn.textContent = '⧉ PiP';
+      btn.title = 'Assistir em janela flutuante';
+      btn.style.cssText = 'position:fixed;z-index:2147483647;background:rgba(0,0,0,.75);color:#fff;border:0;border-radius:6px;padding:5px 9px;font:12px system-ui,sans-serif;cursor:pointer';
+      var r = v.getBoundingClientRect();
+      btn.style.left = Math.max(8, r.right - 70) + 'px';
+      btn.style.top = Math.max(8, r.top + 8) + 'px';
+      btn.onclick = function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        try {
+          if (document.pictureInPictureElement) document.exitPictureInPicture();
+          else v.requestPictureInPicture();
+        } catch (err) { /* PiP indisponível */ }
+        hide();
+      };
+      document.body.appendChild(btn);
+      setTimeout(hide, 4000);
+    });
+    document.addEventListener('scroll', hide, true);
+  } catch (e) { /* sem botão PiP nesta página */ }
+}
+
+function brisaPasswordGenerator() {
+  try {
+    if (window.__brisaPassGenInstalled) return;
+    window.__brisaPassGenInstalled = true;
+    var btn = null;
+    function isSignupForm() {
+      var passes = document.querySelectorAll('input[type="password"]');
+      if (passes.length >= 2) return true;
+      var p = passes[0];
+      if (!p) return false;
+      var ac = (p.getAttribute('autocomplete') || '').toLowerCase();
+      return ac === 'new-password' || /cadastro|criar|signup|register/i.test(document.title || '') || !!document.querySelector('input[autocomplete="new-password"]');
+    }
+    document.addEventListener('focusin', function (e) {
+      try {
+        if (!e.target || e.target.type !== 'password') return;
+        if (!isSignupForm()) return;
+        var bridge = window.__brisaPasswordGen;
+        if (!bridge || !bridge.generate) return;
+        if (btn) btn.remove();
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '🔐 Gerar senha forte';
+        btn.style.cssText = 'position:fixed;z-index:2147483647;background:#7c5cff;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:13px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+        var r = e.target.getBoundingClientRect();
+        btn.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 200)) + 'px';
+        btn.style.top = Math.min(r.bottom + 6, window.innerHeight - 50) + 'px';
+        btn.onclick = function () {
+          bridge.generate({ length: 16 }).then(function (res) {
+            if (!res || !res.ok || !res.password) return;
+            var passes = document.querySelectorAll('input[type="password"]');
+            passes.forEach(function (p) {
+              p.value = res.password;
+              p.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            var user = document.querySelector('input[type="email"], input[autocomplete*="username" i], input[name*="user" i], input[name*="email" i]');
+            var username = user ? String(user.value || '').trim() : '';
+            if (username) {
+              bridge.save({ origin: location.origin, username: username, password: res.password }).catch(function () {});
+            }
+            btn.textContent = '✓ Senha gerada e preenchida';
+            setTimeout(function () { if (btn) { btn.remove(); btn = null; } }, 2500);
+          }).catch(function () {});
+        };
+        document.body.appendChild(btn);
+        setTimeout(function () { if (btn) { btn.remove(); btn = null; } }, 12000);
+      } catch (err) { /* sem sugestão */ }
+    });
+  } catch (e) { /* sem gerador nesta página */ }
+}
+
+function brisaAddressAutofill() {
+  // Mapeamento name/autocomplete → campo do endereço (duplicado de
+  // address-store.js — o preload não importa o módulo do processo).
+  try {
+    if (window.__brisaAddressInstalled) return;
+    window.__brisaAddressInstalled = true;
+    var FIELD_MAP = {
+      'name': 'name', 'given-name': 'name', 'family-name': 'name', 'full-name': 'name', 'nome': 'name',
+      'address-line1': 'street', 'street-address': 'street', 'endereco': 'street', 'rua': 'street',
+      'address-line2': 'complement', 'complemento': 'complement',
+      'address-level2': 'city', 'city': 'city', 'cidade': 'city',
+      'address-level1': 'state', 'state': 'state', 'estado': 'state',
+      'postal-code': 'zip', 'zip': 'zip', 'cep': 'zip',
+      'country': 'country', 'pais': 'country', 'país': 'country',
+      'tel': 'phone', 'telefone': 'phone',
+    };
+    function fieldKey(input) {
+      var ac = (input.getAttribute('autocomplete') || '').toLowerCase().trim();
+      if (FIELD_MAP[ac]) return FIELD_MAP[ac];
+      var name = (input.name || '').toLowerCase();
+      var id = (input.id || '').toLowerCase();
+      for (var k in FIELD_MAP) { if (name === k || id === k || name.indexOf(k) !== -1) return FIELD_MAP[k]; }
+      return null;
+    }
+    document.addEventListener('focusin', function (e) {
+      try {
+        var input = e.target;
+        if (!input || input.tagName !== 'INPUT') return;
+        if (!fieldKey(input)) return;
+        var bridge = window.__brisaAddress;
+        if (!bridge || !bridge.get) return;
+        bridge.get().then(function (res) {
+          if (!res || !res.ok || !res.hasAny) return;
+          var addr = res.address || {};
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = '🏠 Preencher endereço';
+          btn.style.cssText = 'position:fixed;z-index:2147483647;background:#7c5cff;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:13px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+          var r = input.getBoundingClientRect();
+          btn.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 200)) + 'px';
+          btn.style.top = Math.min(r.bottom + 6, window.innerHeight - 50) + 'px';
+          btn.onclick = function () {
+            document.querySelectorAll('input, select, textarea').forEach(function (el) {
+              var k = fieldKey(el);
+              if (k && addr[k]) {
+                el.value = addr[k];
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+              }
+            });
+            btn.textContent = '✓ Endereço preenchido';
+            setTimeout(function () { btn.remove(); }, 2000);
+          };
+          document.body.appendChild(btn);
+          setTimeout(function () { if (btn.parentNode) btn.remove(); }, 8000);
+        }).catch(function () {});
+      } catch (err) { /* sem preenchimento */ }
+    });
+  } catch (e) { /* sem autofill nesta página */ }
+}
+
+// Injeta as funções acima no mundo principal de cada página (exceto as
+// internas file://, que já têm a API do Brisa). As flags de ativação vêm
+// das configurações, lidas uma vez aqui no preload.
+(function injectBrisa106() {
+  try {
+    if (typeof location !== 'undefined' && location.protocol === 'file:') return;
+    var inject = function (fn, arg) {
+      try {
+        var src = '(' + fn.toString() + ')(' + JSON.stringify(arg === undefined ? null : arg) + ');';
+        try { webFrame.executeJavaScriptInIsolatedWorld(0, [{ code: src }]); } catch (e) { /* cai para o script */ }
+        var root = document.documentElement || document.head || document.body;
+        if (root) {
+          try {
+            var el = document.createElement('script');
+            el.textContent = src;
+            root.appendChild(el);
+            el.remove();
+          } catch (e) { /* sem script */ }
+        }
+      } catch (e) { /* sem injeção */ }
+    };
+    var run = function () {
+      ipcRenderer.invoke('settings-get').then(function (res) {
+        var s = (res && res.ok && res.settings) || {};
+        inject(brisaMouseGestures, s.mouseGestures !== false);
+        inject(brisaCookieBanner, s.cookieBannerBlocker !== false);
+        inject(brisaDictionaryPopup);
+        inject(brisaLinkPreview);
+        inject(brisaSelectionCurrency);
+        inject(brisaSubtitleWatch);
+        inject(brisaPipButton);
+        inject(brisaPasswordGenerator);
+        inject(brisaAddressAutofill);
+      }).catch(function () {
+        inject(brisaMouseGestures, true);
+        inject(brisaCookieBanner, true);
+        inject(brisaDictionaryPopup);
+        inject(brisaLinkPreview);
+        inject(brisaSelectionCurrency);
+        inject(brisaSubtitleWatch);
+        inject(brisaPipButton);
+        inject(brisaPasswordGenerator);
+        inject(brisaAddressAutofill);
+      });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
+    else run();
+  } catch (e) { /* sem injeções 1.0.6 nesta página */ }
 })();

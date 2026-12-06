@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Sessões salvas — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 36px 24px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 24px; margin-bottom: 4px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 20px; }
+  .item { padding: 14px 16px; border-radius: 12px; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); margin-bottom: 10px; }
+  .item .top { display: flex; align-items: center; gap: 10px; }
+  .item b { flex: 1; font-size: 15px; }
+  .item .meta { font-size: 12.5px; color: var(--text-dim, #9aa3b2); margin-top: 4px; }
+  .item .tabs { font-size: 13px; color: var(--text-dim, #9aa3b2); margin-top: 8px; line-height: 1.7; max-height: 66px; overflow: hidden; }
+  .btn { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  .btn.ghost { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); }
+  .btn.danger { background: #3a2027; color: #ff8a8a; border: 1px solid #7f2d2d; }
+  .empty { color: var(--text-dim, #9aa3b2); padding: 20px 0; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>💾 Sessões salvas</h1>
+    <p class="sub">Conjuntos de abas guardados para restaurar quando quiser.</p>
+    <div id="list"></div>
+  </div>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    async function load() {
+      const res = await api.sessionsList();
+      const list = document.getElementById('list');
+      list.innerHTML = '';
+      if (!res || !res.ok || !res.items.length) {
+        list.innerHTML = '<div class="empty">Nenhuma sessão salva ainda. No menu ☰ do navegador, use "Salvar sessão atual".</div>';
+        return;
+      }
+      for (const s of res.items) {
+        const div = document.createElement('div');
+        div.className = 'item';
+        const top = document.createElement('div'); top.className = 'top';
+        const b = document.createElement('b'); b.textContent = s.name;
+        const restore = document.createElement('button'); restore.className = 'btn'; restore.textContent = 'Restaurar';
+        restore.addEventListener('click', async () => { await api.sessionsRestore(s.id); });
+        const del = document.createElement('button'); del.className = 'btn danger'; del.textContent = 'Excluir';
+        del.addEventListener('click', async () => { if (confirm('Excluir a sessão "' + s.name + '"?')) { await api.sessionsDelete(s.id); load(); } });
+        top.append(b, restore, del);
+        const meta = document.createElement('div'); meta.className = 'meta';
+        meta.textContent = (s.tabs.length) + ' abas • salva em ' + new Date(s.savedAt).toLocaleString('pt-BR') + (s.workspaceName ? ' • workspace ' + s.workspaceName : '');
+        const tabs = document.createElement('div'); tabs.className = 'tabs';
+        tabs.textContent = s.tabs.map((t) => t.title || t.url).join(' • ');
+        div.append(top, meta, tabs);
+        list.appendChild(div);
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

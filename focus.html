@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Foco — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .wrap { max-width: 480px; text-align: center; }
+  .emoji { font-size: 64px; margin-bottom: 12px; }
+  h1 { font-size: 24px; margin-bottom: 10px; }
+  p { color: #9aa3b2; font-size: 15px; line-height: 1.6; margin-bottom: 8px; }
+  #timer { font-size: 44px; font-weight: 200; margin: 18px 0; letter-spacing: 2px; }
+  .btn { background: linear-gradient(135deg, #7c5cff, #22d3ee); color: #fff; border: none; border-radius: 10px; padding: 11px 20px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; margin: 4px; }
+  .btn.ghost { background: #232736; border: 1px solid #2c3040; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="emoji">🍅</div>
+    <h1>Site em pausa — modo de foco ativo</h1>
+    <p id="msg">Este site está na sua lista de distrações. O foco termina em:</p>
+    <div id="timer">--:--</div>
+    <p>Que tal voltar ao trabalho? Quando a pausa chegar, você pode visitar este site.</p>
+    <button class="btn" id="back">Voltar para a nova aba</button>
+    <button class="btn ghost" id="end">Encerrar o foco</button>
+  </div>
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    function fmt(ms) {
+      const s = Math.max(0, Math.round(ms / 1000));
+      return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    }
+    async function tick() {
+      const res = await api.focusStatus();
+      if (!res || !res.ok) return;
+      const st = res.status;
+      if (st.state === 'focus') {
+        document.getElementById('msg').textContent = 'Este site está na sua lista de distrações. O foco termina em:';
+        document.getElementById('timer').textContent = fmt(st.remainingMs);
+      } else if (st.state === 'break') {
+        document.getElementById('msg').textContent = 'Pausa! Aproveite — o foco volta em:';
+        document.getElementById('timer').textContent = fmt(st.remainingMs);
+      } else {
+        document.getElementById('msg').textContent = 'O foco terminou — pode visitar o site agora.';
+        document.getElementById('timer').textContent = '✓';
+      }
+    }
+    tick();
+    setInterval(tick, 1000);
+    document.getElementById('back').addEventListener('click', () => api.navigateActive('brisa://newtab'));
+    document.getElementById('end').addEventListener('click', async () => { await api.focusStop(); tick(); });
+  </script>
+</body>
+</html>

@@ -27,6 +27,86 @@ Um navegador de internet **bonito, leve e seguro**, feito com Electron (motor **
 - **⚡ Desempenho** — memória e CPU de cada aba ao vivo, com gráficos, economia de memória que suspende abas sem uso e lista de sites sempre ativos (`brisa://desempenho`)
 - **🛡️ Segurança** — bloqueio de sites de phishing/malware, proteção contra impressão digital, DNS seguro (DoH), aviso de downloads perigosos, permissões por site e limpeza de dados ao sair
 
+## 🆕 Novidades da 1.0.6 (68 recursos)
+
+### Sincronização e dispositivos
+- **🔄 Sincronização PC ↔ celular** — favoritos, histórico e senhas sincronizados pelo Google Drive (arquivo `brisa-sync.json`, criptografado com AES-256-GCM e a chave de sincronização). O código de sincronização (base64url) é digitado no outro aparelho, estilo Brave Sync. Merge aditivo: união por URL (favoritos/histórico) e por site+usuário (senhas); em conflito, vence o `updatedAt` mais recente; nada é apagado. Contrato completo em `brisa-sync.js`. Sem o Drive conectado, a UI diz "Conecte o Google Drive primeiro".
+- **📤 Mandar aba do PC pro celular** — campo `sentTabs: [{url, title, sentAt, fromDeviceId}]` no envelope; o PC também recebe as abas enviadas pelo celular em `brisa://other-tabs`.
+- **📱 Abas de outros aparelhos** — campo `openTabs: [{deviceId, deviceName, url, title, updatedAt}]` no envelope; tela `brisa://other-tabs` para ver e abrir.
+- **🧩 Sincronizar extensões** — campo `extensions: [{storeId, name, enabled, installedAt}]`; o PC instala automaticamente as que vieram do outro aparelho (via instalador .crx) e desliga as removidas lá, avisando na tela de sincronização.
+- **☁️ Backup automático diário** — sobre o backup em Drive existente; opção em Configurações (ligado por padrão quando o Drive já está conectado); roda 1× por dia e ao fechar com mudanças; última execução visível na tela de sincronização. Nunca roda sem o Drive.
+
+### Interface
+- **🧹 Barra de ferramentas limpa** — na barra só fica o essencial (voltar, avançar, recarregar, início, endereço, escudo e menu ☰). Todos os botões das funções novas vivem dentro do menu ☰, organizados por seção (Navegação, Privacidade e segurança, Foco e bem-estar, Ferramentas, Brisa). Em Configurações → "Barra de ferramentas" o usuário escolhe quais botões quer ver na barra (`settings.toolbarButtons`, persiste em `settings.json`); os botões de leitura/vídeo continuam contextuais dentro da barra de endereço, como no Chrome.
+- **▤ Barra lateral estilo Opera** — WhatsApp Web, Instagram e player de música (YouTube Music embutido) em webviews laterais, painel redimensionável; acesso pelo menu ☰ (ou pelo botão ▤, se ligado em Configurações → "Barra de ferramentas").
+- **↕️ Abas verticais** — abas na lateral esquerda, largura ajustável (arrastar), recolhimento para só ícones; funciona com grupos de abas; persiste em `settings.json`.
+- **🌙 Modo escuro para qualquer site** — injeção de CSS de escurecimento (inversão com re-inversão de imagens/vídeo); respeita sites que já têm modo escuro próprio; acesso pelo menu ☰ (ou pelo botão 🌙, se ligado em Configurações → "Barra de ferramentas").
+- **🌓 Temas que mudam sozinhos** — claro 07h–19h, escuro 19h–07h (horários configuráveis); só vale com o automático ligado; a escolha manual continua valendo.
+- **🌊 Temas animados na nova aba** — vento e ondas em canvas leve, por cima do fundo escolhido; desliga sozinho com o economizador de bateria.
+- **🔊 Temas com som** — tons curtos de interface gerados por WebAudio (sem arquivos externos), com mudo global e por tema; só tocam depois de interagir.
+- **⬌ Tela dividida** — duas abas lado a lado, colunas redimensionáveis, sair da divisão; as metades continuam sendo abas normais.
+- **🚨 Botão de pânico** — um toque esconde todas as abas e mostra a nova aba neutra; segundo toque restaura. Nada é fechado, nada é apagado.
+- **💼 Workspaces** — trabalho, estudo, lazer: cada um com suas abas e favoritos; criar/renomear/excluir/trocar; persiste em JSON; integra com grupos de abas.
+- **🗂 Salvar sessão** — salva o conjunto de abas (URLs, títulos, ordem, grupo/workspace) com nome; restaura na mesma ordem.
+- **⌨️ Atalhos personalizáveis** — escolha as teclas de cada ação em Configurações, com detecção de conflitos e "Restaurar padrões"; persiste em `settings.json`.
+- **🖱️ Gestos do mouse** — botão direito + arrastar: ← voltar, ↓→ fechar aba, →/← trocar de aba; trilha visual; clique simples continua abrindo o menu.
+- **🔍 Busca na página melhorada** — barra própria (Ctrl+F) com contador ("3 de 12"), destaque de todas as ocorrências e navegação (usa `findInPage`).
+
+### Conteúdo e leitura
+- **⬇️ Baixar vídeo** — detecta `<video>` e URLs de mídia da página; baixa arquivos diretos. **Limite honesto:** streams protegidos/segmentados (ex.: YouTube) não podem ser baixados como arquivo — a UI diz isso. Nada de quebrar DRM.
+- **⧉ Vídeo flutuante (PiP)** — API Picture-in-Picture do Chromium; botão no player e na barra.
+- **🔊 Ler em voz alta** — `speechSynthesis`, voz pt-BR quando disponível, play/pausa e velocidade (0,75×–2×).
+- **📖 Tradução de legendas ao vivo** — captura a faixa de legenda ativa (WebVTT/textTracks) e traduz com o serviço já existente; sem legenda acessível, mostra "legendas não disponíveis neste vídeo". Sem transcrição de áudio.
+- **📄 Leitor de PDF com anotações** — pdf.js embutido (`assets/pdfjs/`), realce e notas por arquivo/URL, persistência local.
+- **🔖 Lista de leitura** — salva páginas para ler depois (JSON local), com tela para ver/abrir/remover.
+- **📝 Notas rápidas por site** — nota grudada na URL, indicador na barra de endereço, lista para gerenciar.
+- **📷 Captura com recorte e anotação** — seleção por arrastar, editor com seta, círculo e texto; salva PNG nos Downloads ou copia.
+- **🖨 Impressão limpa** — versão só com o conteúdo principal (reaproveita a extração do modo leitura); se a extração falhar, imprime a página normal e avisa.
+- **📄 Salvar como PDF** — `printToPDF` do Electron, salva nos Downloads; a impressão limpa é uma opção do diálogo.
+- **🔤 Fonte acessível no modo leitura** — OpenDyslexic (fonte aberta, OFL) com espaçamento reforçado; baixada sob demanda de fonte pública (jsDelivr); sem rede, usa fonte sem serifa com espaçamento reforçado e avisa.
+- **📰 Feed de notícias na nova aba** — RSS públicos (G1 Brasil e G1 Grande Minas/Montes Claros), atualização periódica; sem itens, mostra o estado vazio honestamente.
+- **📰 Feeds RSS na nova aba** — o usuário adiciona URLs de feeds RSS/Atom; título + link + data, cache local; um feed que falha mostra o erro sem quebrar os outros.
+- **💵 Dólar e futebol na nova aba** — cotação do dólar da API pública do Banco Central (PTAX); futebol brasileiro (TheSportsDB, Brasileirão) com fallback para manchetes do GE; "indisponível" quando a API está fora do ar.
+- **🧮 Calculadora e conversor na barra de endereço** — "15 x 8" ou "100 dólares em reais" no dropdown; avaliador seguro (sem `eval`); moeda com cotação do BCB (cache); medidas locais (km/milha, kg/libra, °C/°F).
+- **💱 Conversor de moeda ao selecionar** — selecione "$ 49,99" e veja o valor em reais (BCB, com cache); sem valor reconhecível, não mostra popup.
+- **💰 Comparador de preços e cupons** — em páginas de produto da Shopee, Mercado Livre e Amazon: mostra cupons e alertas disponíveis na página + histórico local de preços. **Nunca inventa preço histórico ou cupom.**
+- **🔍 Pesquisa por imagem** — botão direito numa imagem: "Pesquisar imagem no Google/Lens".
+- **📚 Dicionário com duplo clique** — duplo clique mostra o significado num popup; dicionário pt-BR embutido offline + API pública (Dicionário Aberto) com rede; sem rede, "definição indisponível offline".
+- **🍪 Bloqueador de banner de cookies** — clica em recusar quando possível, ou esconde o banner; opção em Configurações.
+
+### Privacidade, segurança e controle
+- **🔐 VPN embutida — honesta** — o Brisa **não tem servidor VPN próprio**. A interface importa configurações WireGuard/OpenVPN do usuário (`.conf`/`.ovpn`) e conecta pelo cliente do sistema (`wg-quick`/`openvpn`) quando instalado, ou usa o Cloudflare WARP quando instalado (detectado). Sem configuração, o botão diz "Nenhuma VPN configurada". Nunca mostra um estado "conectado" falso. Detalhes em `vpn.js`.
+- **🕵️ Verificador de senhas vazadas** — Have I Been Pwned, k-anonymity: só os 5 primeiros caracteres do SHA-1 saem do aparelho; a senha nunca é enviada. Verificação em segundo plano, resultado por senha.
+- **⛏️ Bloqueador de mineração de cripto** — lista de domínios/scripts conhecidos (Coinhive e derivados) + alerta quando uma aba usa CPU demais sem motivo.
+- **🔒 Selo de segurança do site** — na barra de endereço: HTTPS + verificação anti-phishing/malware + "seguro / atenção / perigoso"; sem dados, mostra "sem informações" (nunca um selo verde inventado).
+- **🔗 Prévia de segurança do link** — passe o mouse no link: destino completo + selo de segurança (com cache). Para encurtadores conhecidos (bit.ly etc.), resolve o destino real (HEAD/GET, máx. 5 redirecionamentos, timeout) e mostra a URL final + selo; sem resolver, "destino não verificado".
+- **🔔 Bloqueador de pedidos de notificação** — ligado por padrão; nega automaticamente via `setPermissionRequestHandler`, com contador de pedidos bloqueados e lista de exceções.
+- **🧹 Limpar tudo com um clique** — histórico, cookies, cache e dados de sites de uma vez, com confirmação e resumo do que foi apagado.
+- **🍪 Gerenciador de cookies por site** — lista sites com cookies (via `session.cookies`), busca, quantidade por site, apagar por site ou todos, com domínio, nome e expiração.
+- **🕘 Busca no histórico pelo conteúdo** — índice local de título + trecho do texto visível (limite de 2 KB por página); nada é enviado.
+- **🕘 Continuar de onde parou** — abas fechadas recentemente na nova aba, com reabrir uma ou todas; abas privadas nunca aparecem.
+- **🍅 Modo de foco (Pomodoro)** — timer 25/5 configurável, lista de sites bloqueados editável (padrão: redes sociais e vídeo), página de bloqueio amigável, pausa/encerramento.
+- **🧒 Modo infantil** — só os sites liberados pelos pais, PIN simples (hash SHA-256), página amigável de bloqueio, saída só com o PIN; sem histórico de busca exposto.
+- **🎤 Comandos de voz** — "Brisa, abre o YouTube" (Web Speech API, botão de microfone, palavra de ativação "Brisa"). Depende do serviço de voz do Chromium/sistema e da permissão de microfone; sem ele, mostra "reconhecimento de voz indisponível". Nada é gravado nem enviado a nenhum servidor do Brisa.
+
+### Produtividade e dados
+- **📊 Estatísticas na nova aba** — anúncios bloqueados, dados economizados (estimativa) e tempo de navegação do dia/semana, estilo Brave; contadores locais começando em zero, com opção de zerar. Zero honesto quando o bloqueador está desligado.
+- **🏠 Preenchimento automático de endereço** — dados cadastrados em Configurações, guardados localmente, nunca enviados; completa nome/endereço/CEP em formulários. **Só endereço — nada de cartão de crédito.**
+- **📅 Calendário na nova aba** — compromissos do dia e próximos, de arquivo local controlado pelo usuário (adicionar/remover no próprio Brisa); "nenhum compromisso hoje" quando vazio. Google Calendar fica como opção futura documentada.
+- **⏰ Lembretes na nova aba** — texto + horário, persistência local, notificação do sistema na hora marcada (mesmo minimizado, enquanto estiver rodando), concluir/adiar.
+- **🔑 Gerador de senha forte** — detecta formulário de cadastro (dois campos de senha ou `autocomplete="new-password"`), sugere senha forte configurável e salva no gerenciador ao aceitar.
+- **📱 Abrir link de rede social direto no app** — instagram.com, tiktok.com, x.com, youtube.com abrem no app correspondente (`instagram://` etc. via `shell.openExternal`), conforme a opção em Configurações; sem o app instalado, abre no Brisa e avisa.
+- **📷 Ler QR code com a câmera** — botão em `brisa://qr`: pede permissão de câmera, mostra o preview e decodifica com jsQR (local); sem câmera/permissão, "câmera indisponível".
+- **▶️ Bloqueador de autoplay** — ligado por padrão; pausa vídeos com som até o usuário apertar play; vídeo mudo continua liberado; liberação por site.
+- **⏸️ Download com pausa e retomada** — pausa/retomada com Range quando o servidor aceita; quando não aceita, recomeça do zero e avisa; mostra velocidade (bytes/s) e progresso.
+- **🔊 Volume por aba** — indicador de som na aba, mudo por aba (API nativa `setAudioMuted`) + volume por aba via controle dos elementos de mídia da página. **Limite honesto:** o Electron não tem volume por aba nativo — o mudo é nativo, o volume é aplicado nos elementos `<video>`/`<audio>` da página.
+- **🪶 Modo lite — honesto** — sem servidor de compressão: bloqueia imagens/vídeos pesados, modo só-texto opcional, adia autoplay, carregamento preguiçoso; mostra a economia estimada.
+- **🔋 Economia extrema de bateria** — desliga animações (incluindo temas animados), suspende abas em segundo plano com mais força, bloqueia autoplay, reduz verificações em segundo plano; estado na barra de ferramentas.
+- **⭐ Extensões recomendadas pra você** — regras transparentes a partir do uso local ("porque você visita muito X"); nada é enviado; nunca inventa popularidade.
+- **🔥 Extensões em alta na loja** — ordenadas por popularidade conhecida da Chrome Web Store, com a fonte declarada; sem dados, ordena por avaliação e diz a fonte.
+- **📱 Atalhos de apps na nova aba** — YouTube, Gmail, Drive, WhatsApp Web, Instagram + apps do usuário, além dos atalhos de sites mais visitados.
+- **💬 Compartilhar rápido no WhatsApp** — botão de compartilhar: WhatsApp Web (`wa.me`) ou copiar o link; o Instagram não aceita compartilhamento direto por link — nesse caso o link é copiado e a UI diz isso.
+
 ## 🧩 Loja de Extensões
 
 Abra em `brisa://extensions`, pelo atalho na nova guia, no menu (☰) ou nas Configurações.
@@ -175,6 +255,15 @@ Depois, qualquer pessoa pode baixar com `git clone` ou em **Code → Download ZI
 - **Bloqueador desligado por padrão**: em instalações novas o bloqueador embutido vem desligado; ligue com um clique no escudo 🛡️ da barra de endereço (lá também dá para ligar/desligar por site) ou em Configurações. Quem já tinha ligado continua com ele ligado.
 - **Bloqueio por site**: desativar o bloqueador em um site desliga o bloqueio de rede dele; os filtros cosméticos (esconder espaços de anúncio) podem continuar ativos nesse site.
 - **Sincronização**: o backup pelo Google Drive sincroniza histórico e favoritos, mas não é o Chrome Sync — não sincroniza senhas, abas abertas nem extensões, e precisa das credenciais do Google configuradas pelo desenvolvedor (`google-oauth.json`).
+- **Sincronização PC ↔ celular (v1.0.6)**: o envelope `brisa-sync.json` sincroniza favoritos, histórico, senhas, abas enviadas, abas abertas e extensões — mas precisa do Drive conectado **e** do mesmo código de sincronização nos dois aparelhos. A chave fica só no aparelho (nunca vai ao Drive em claro).
+- **VPN (v1.0.6)**: o Brisa não tem servidor VPN próprio. Sem uma configuração WireGuard/OpenVPN importada ou o Cloudflare WARP instalado, a VPN não conecta — e a interface diz isso claramente.
+- **Modo lite (v1.0.6)**: não há servidor de compressão — a economia é client-side (bloqueio de recursos pesados, modo só-texto, autoplay adiado) e os valores mostrados são estimativas.
+- **Download de vídeo (v1.0.6)**: só arquivos de mídia diretos. Streams protegidos/segmentados (YouTube, TikTok, Instagram) não podem ser baixados como arquivo; a UI diz isso.
+- **Legendas ao vivo (v1.0.6)**: só traduz legendas que o player do site já expõe (WebVTT/textTracks). Sem legenda acessível, não há transcrição de áudio.
+- **Volume por aba (v1.0.6)**: o Electron não tem volume por aba nativo — o mudo é nativo, o volume é aplicado nos elementos de mídia da página.
+- **Comparador de preços (v1.0.6)**: mostra só cupons e alertas disponíveis na página + histórico local; nunca inventa preço histórico ou cupom.
+- **Comandos de voz (v1.0.6)**: dependem do serviço de voz do Chromium/sistema e da permissão de microfone; sem ele, o botão avisa que está indisponível.
+- **Modo infantil (v1.0.6)**: PIN simples com hash SHA-256 — proteção familiar, não segurança corporativa.
 - **Testado em**: Linux (ambiente de desenvolvimento). O fluxo de Windows (`npm start` e `npm run dist`) segue o padrão do Electron, mas o instalador `.exe` ainda não foi gerado/testado em um PC com Windows.
 
 ## 📄 Licença

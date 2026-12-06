@@ -1,4 +1,4 @@
-; Instalador do Brisa 1.0.5 — NSIS 3.09, compilado no Linux com makensis
+; Instalador do Brisa 1.0.6 — NSIS 3.09, compilado no Linux com makensis
 ; Instalacao por usuario em %LOCALAPPDATA%\Programs\Brisa (sem admin),
 ; compativel com o electron-updater (atualizacao automatica do Brisa).
 
@@ -6,7 +6,7 @@
 !include "FileFunc.nsh"
 
 !define APP_NAME "Brisa"
-!define APP_VERSION "1.0.5"
+!define APP_VERSION "1.0.6"
 !define APP_PUBLISHER "silvazkkj"
 !define APP_URL "https://github.com/silvazkkj/brisa"
 !define APP_EXE "Brisa.exe"
@@ -14,12 +14,12 @@
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brisa"
 
 Name "${APP_NAME} ${APP_VERSION}"
-OutFile "dist\Brisa Setup 1.0.5.exe"
+OutFile "dist\Brisa Setup 1.0.6.exe"
 InstallDir "${INSTALL_DIR}"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
 
-VIProductVersion "1.0.5.0"
+VIProductVersion "1.0.6.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
@@ -27,6 +27,12 @@ VIAddVersionKey "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey "FileDescription" "Instalador do ${APP_NAME}"
 VIAddVersionKey "LegalCopyright" "© 2026 ${APP_PUBLISHER}"
 
+; NOTA (v1.0.6): o compressor original era "/SOLID lzma" com dicionário
+; de 64 MB, mas o makensis 3.09 desta VM morre com SIGBUS (bus error)
+; ao comprimir o pacote 1.0.6 — testado com dicionário 64 e 32, e o LZMA
+; sem /SOLID leva mais de 6 minutos. O instalador 1.0.6 foi gerado com
+; zlib (funciona; só fica maior, ~160 MB em vez de ~107 MB). Se o ambiente
+; mudar, dá para voltar ao "/SOLID lzma" — o resto do script não muda.
 SetCompressor /SOLID lzma
 SetCompressorDictSize 64
 SetDatablockOptimize on
@@ -132,7 +138,7 @@ Section "Brisa" SecBrisa
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
 
-  ; Tarefa agendada de atualização (v1.0.5, item 9d): verifica e baixa
+  ; Tarefa agendada de atualização (v1.0.6, item 9d): verifica e baixa
   ; atualizações todo dia às 9h, mesmo com o navegador fechado (estilo
   ; Google Update). Tarefa por usuário, sem precisar de administrador.
   ; Best-effort: se o schtasks falhar, a instalação continua — o próprio
@@ -149,6 +155,6 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\Brisa"
   RMDir /r "$INSTDIR"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
-  ; Remove a tarefa agendada de atualização (v1.0.5, item 9d).
+  ; Remove a tarefa agendada de atualização (v1.0.6, item 9d).
   ExecWait `"$WINDIR\System32\schtasks.exe" /delete /tn "BrisaUpdate" /f`
 SectionEnd

@@ -215,3 +215,75 @@ body.has-theme-image #toolbar {
 body.has-theme-image #tabstrip { background: transparent; }
 body.has-theme-image .tab.active { background: color-mix(in srgb, var(--bg) 82%, transparent); }
 body.has-theme-image .tab:hover { background: color-mix(in srgb, var(--bg-2) 70%, transparent); }
+
+/* ==========================================================================
+   v1.0.6
+   ========================================================================== */
+
+/* Abas verticais (lote 1): a faixa de abas de cima some — as abas vivem
+   no painel lateral esquerdo (vertical-tabs.html). */
+body.vertical-tabs #tabstrip { display: none; }
+
+/* Botão de pânico (lote 7): as abas somem da faixa (só a nova aba neutra
+   fica visível — o processo principal já esconde as views das abas). */
+body.panic #tabs .tab:not(.active) { display: none; }
+
+/* Economia extrema de bateria (lote 10): sem animações. */
+body.extreme-battery *, body.extreme-battery *::before, body.extreme-battery *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+body.battery-saver { --anim-off: 1; }
+
+/* Botão VPN (lote 1): pílula com o texto VPN; verde quando conectado. */
+.vpn-btn { font-size: 11px; font-weight: 700; letter-spacing: 0.5px; padding: 0 8px; min-width: 44px; }
+.vpn-btn.off { color: var(--muted, #888); }
+.vpn-btn.connected { background: #16a34a; color: #fff; border-color: #16a34a; }
+
+/* Botão ativo (sidebar, modo escuro, foco, divisão). */
+.nav-btn.active, .icon-btn.active { background: var(--accent, #7c5cff); color: #fff; border-color: var(--accent, #7c5cff); }
+
+/* Ponto indicador de nota no site (lote 4). */
+.dot { color: #ef4444; font-size: 16px; line-height: 0; vertical-align: super; }
+
+/* Barras da v1.0.6 (TTS, busca na página, alerta de mineração) — mesmo
+   visual das barras de tradução/senha/atualização. */
+#tts-bar, #find-bar, #miner-bar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 12px; font-size: 13px;
+  background: var(--surface, #f3f4f6); border-top: 1px solid var(--border, #ddd);
+}
+#find-input { flex: 1; max-width: 320px; padding: 4px 8px; border: 1px solid var(--border, #ccc); border-radius: 6px; background: var(--bg, #fff); color: var(--text, #111); }
+#find-count { color: var(--muted, #666); min-width: 60px; }
+#tts-rate { padding: 2px 4px; border-radius: 4px; }
+
+/* Painéis flutuantes (mídia, notas, compartilhar, workspaces, segurança). */
+.panel {
+  position: absolute; top: 92px; right: 12px; z-index: 100;
+  width: 360px; max-width: calc(100vw - 24px); max-height: 60vh; overflow: auto;
+  background: var(--bg, #fff); color: var(--text, #111);
+  border: 1px solid var(--border, #ddd); border-radius: 10px;
+  box-shadow: 0 10px 32px rgba(0,0,0,.25); padding: 10px 12px;
+}
+.panel-title { font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+.panel-note { font-size: 12px; color: var(--muted, #666); line-height: 1.5; white-space: pre-line; }
+.panel-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border, #eee); font-size: 13px; }
+.panel-row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-item { display: block; width: 100%; text-align: left; padding: 8px 6px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 6px; }
+.panel-item:hover { background: var(--surface, #f3f4f6); }
+.panel-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+#notes-text { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--border, #ccc); border-radius: 6px; background: var(--bg, #fff); color: var(--text, #111); font: 13px system-ui, sans-serif; resize: vertical; }
+
+/* Sugestão do omnibox (lote 5): calculadora e conversor na barra. */
+#omnibox-suggest {
+  position: absolute; top: 40px; left: 0; right: 0; z-index: 100;
+  background: var(--bg, #fff); color: var(--text, #111);
+  border: 1px solid var(--border, #ddd); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.2); overflow: hidden;
+}
+.suggest-item { padding: 9px 12px; font-size: 14px; cursor: pointer; }
+.suggest-item:hover { background: var(--surface, #f3f4f6); }
+#address-wrap { position: relative; }
+
+/* Barra de endereço: os botões novos cabem sem apertar o campo de texto. */
+#address-wrap .icon-btn { flex: 0 0 auto; }

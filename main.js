@@ -27,6 +27,30 @@ const { TabGroupStore } = require('./tab-groups');
 const { brisaExtractArticle } = require('./reader-extract');
 const { ProfileStore, profileDataDir } = require('./profiles');
 const winOpt = require('./win-optimizations');
+// --- v1.0.6 (68 funcionalidades) ---
+const { BrisaSync } = require('./brisa-sync');
+const { VpnManager } = require('./vpn');
+const hibp = require('./hibp');
+const { cookieBannerSource } = require('./cookie-banner');
+const priceCompare = require('./price-compare');
+const { ReadingList } = require('./reading-list');
+const { NotesStore } = require('./notes');
+const { generatePassword } = require('./password-generator');
+const shortcutsCfg = require('./shortcuts-config');
+const omnibox = require('./omnibox');
+const { LiteMode, brisaLiteInject } = require('./lite-mode');
+const { WorkspaceStore } = require('./workspaces');
+const focusMode = require('./focus-mode');
+const { KidMode } = require('./kid-mode');
+const { isMinerUrl, cpuAlertCheck } = require('./crypto-miner');
+const dictionary = require('./dictionary');
+const linkSafety = require('./link-safety');
+const autoTheme = require('./auto-theme');
+const { SessionStore } = require('./sessions-store');
+const { PlannerStore } = require('./planner');
+const { AddressStore, fieldForInput } = require('./address-store');
+const { StatsStore } = require('./stats');
+const { brisaSubtitleWatch } = require('./subtitle-translate');
 let autoUpdater = null;
 try {
   ({ autoUpdater } = require('electron-updater'));
@@ -65,6 +89,12 @@ function loadProfileData() {
   if (!Array.isArray(settings.memorySaverExceptions)) settings.memorySaverExceptions = [];
   if (!settings.sitePermissions || typeof settings.sitePermissions !== 'object') settings.sitePermissions = {};
   if (!Array.isArray(settings.passwordNeverOrigins)) settings.passwordNeverOrigins = [];
+  if (!settings.autoTheme || typeof settings.autoTheme !== 'object') settings.autoTheme = { enabled: false, lightStart: 7, darkStart: 19 };
+  if (!Array.isArray(settings.notificationExceptions)) settings.notificationExceptions = [];
+  if (!settings.focusMode || typeof settings.focusMode !== 'object') settings.focusMode = { focusMinutes: 25, breakMinutes: 5, blockedSites: [...focusMode.DEFAULT_BLOCKED] };
+  if (!Array.isArray(settings.newsFeeds)) settings.newsFeeds = [];
+  if (!Array.isArray(settings.appShortcuts)) settings.appShortcuts = [];
+  if (!settings.customShortcuts || typeof settings.customShortcuts !== 'object') settings.customShortcuts = {};
   bookmarks = loadJson('bookmarks.json', { items: [] });
   if (!Array.isArray(bookmarks.items)) bookmarks.items = [];
   historyStore = loadJson('history.json', { items: [] });
@@ -73,6 +103,22 @@ function loadProfileData() {
   if (!Array.isArray(extensionStore.items)) extensionStore.items = [];
   passwordStore = new PasswordStore(profileDir, safeStorage);
   tabGroupStore = new TabGroupStore(profileDir);
+  // --- v1.0.6 ---
+  readingList = new ReadingList(profileDir);
+  notesStore = new NotesStore(profileDir);
+  workspaceStore = new WorkspaceStore(profileDir);
+  sessionStore = new SessionStore(profileDir);
+  plannerStore = new PlannerStore(profileDir);
+  addressStore = new AddressStore(profileDir);
+  statsStore = new StatsStore(profileDir);
+  priceHistory = new priceCompare.PriceHistory(profileDir);
+  liteMode = new LiteMode();
+  if (!kidMode) kidMode = new KidMode(userData);
+  if (!vpnManager) vpnManager = new VpnManager(userData);
+  if (!brisaSync) brisaSync = new BrisaSync(userData, googleSync);
+  if (!focusTimer) focusTimer = new focusMode.FocusTimer();
+  pdfAnnotations = loadJson('pdf-annotations.json', { items: {} }, profileDir).items || {};
+  pdfAnnotations = new Map(Object.entries(pdfAnnotations));
 }
 
 // Sincronização com o Google (backup de histórico e favoritos via Google
@@ -128,12 +174,70 @@ const DEFAULT_SETTINGS = {
   micaEffect: true, // efeito Mica na janela (Windows 11; sem suporte, vale o tema normal)
   passwordNeverOrigins: [], // origens onde o usuário escolheu nunca salvar senha
   newtabBackground: null, // fundo personalizado da nova aba: null | { type: 'color'|'image', value }
+  // --- v1.0.6 ---
+  sidebarEnabled: false, // barra lateral (WhatsApp, Instagram, música)
+  sidebarWidth: 368, // largura total da barra lateral (trilho 48 + painel)
+  sidebarPanel: null, // painel aberto na lateral: null | 'whatsapp' | 'instagram' | 'music'
+  verticalTabs: false, // abas na lateral esquerda em vez de em cima
+  verticalTabsWidth: 220, // largura da coluna de abas verticais
+  verticalTabsCollapsed: false, // recolhida (só ícones)
+  forceDarkMode: false, // modo escuro forçado em qualquer site
+  cookieBannerBlocker: true, // dispensar avisos de "aceita cookies?"
+  autoTheme: { enabled: false, lightStart: 7, darkStart: 19 }, // claro de dia, escuro de noite
+  mouseGestures: true, // gestos do mouse (botão direito + arrastar)
+  customShortcuts: {}, // atalhos personalizados: { actionId: 'Ctrl+Shift+T' }
+  liteMode: false, // modo lite: bloqueia imagens/vídeos pesados (economia client-side)
+  liteTextOnly: false, // modo lite só-texto: esconde imagens também
+  minerBlocker: true, // bloqueador de mineração de cripto
+  autoplayBlocker: true, // bloqueia autoplay com som (vídeo mudo continua liberado)
+  blockNotificationRequests: true, // nega pedidos de notificação automaticamente
+  notificationExceptions: [], // sites onde o usuário QUER receber notificações
+  focusMode: { focusMinutes: 25, breakMinutes: 5, blockedSites: [...focusMode.DEFAULT_BLOCKED] },
+  kidModePin: null, // PIN do modo infantil (só marca que existe; o hash fica em kid-mode.json)
+  socialAppLinks: 'ask', // links de rede social: 'ask' (perguntar) | 'app' (abrir no app) | 'browser' (sempre no Brisa)
+  extremeBatterySaver: false, // economia extrema de bateria
+  themeSounds: true, // sons de interface dos temas (WebAudio, sem arquivos)
+  autoBackupDaily: false, // backup automático diário no Drive (só quando conectado)
+  lastAutoBackupAt: null, // última execução do backup automático
+  animatedWallpaper: 'off', // papel de parede animado na nova aba: 'off' | 'wind' | 'waves'
+  newsFeeds: [], // feeds RSS/Atom do usuário na nova aba: [{url, title}]
+  appShortcuts: [], // atalhos de apps na nova aba: [{title, url, ico}]
+  // Barra limpa (v1.0.6, pedido do João): botões opcionais que o usuário
+  // escolheu mostrar na barra. Vazio = só o essencial (voltar, avançar,
+  // recarregar, início, endereço, escudo e menu ☰). Chaves: sidebar, dark,
+  // vpn, workspace, focus, split, panic, mic, tts, reading, notes, share,
+  // bookmark, downloads, profile. Persiste em settings.json.
+  toolbarButtons: {},
 };
 
 let settings = null;
 let bookmarks = null;
 let historyStore = null;
 let extensionStore = null;
+// --- v1.0.6: novos armazenamentos locais ---
+let readingList = null;
+let notesStore = null;
+let workspaceStore = null;
+let sessionStore = null;
+let plannerStore = null;
+let addressStore = null;
+let statsStore = null;
+let priceHistory = null;
+let liteMode = null;
+let kidMode = null;
+let vpnManager = null;
+let brisaSync = null;
+let focusTimer = null;
+let closedTabsStack = []; // abas fechadas recentemente (para reabrir / "continuar de onde parou")
+let splitState = new Map(); // wcId -> { leftId, rightId, ratio } (tela dividida)
+let panicState = new Map(); // wcId -> { active: bool, hiddenTabIds: [] }
+let pendingScreenshots = new Map(); // id -> dataUrl (editor de captura)
+let pdfAnnotations = new Map(); // docId -> [{page, type, x, y, w, h, text}]
+let linkSafetyCache = new Map(); // url -> { verdict, at } (cache 10 min)
+let bcbRateCache = { rates: {}, at: 0 }; // cotação do dólar/euro (BCB) com cache de 1h
+let notificationBlockCount = 0; // pedidos de notificação negados automaticamente (v1.0.6, lote 9)
+let cpuSamples = new Map(); // tabId -> [{cpu, audible, at}] (alerta de mineração por CPU)
+let minerAlertedTabs = new Set(); // tabIds já alertados nesta sessão
 loadProfileData();
 // A aceleração por hardware só pode ser desligada antes do app ficar pronto;
 // por isso a leitura acontece aqui, no carregamento das configurações.
@@ -806,6 +910,16 @@ const INTERNAL_PAGES = {
   reader: path.join(__dirname, 'reader.html'), // modo de leitura (v1.0.5)
   qr: path.join(__dirname, 'qr.html'), // QR code da página (v1.0.5)
   import: path.join(__dirname, 'import.html'), // importar do Chrome (v1.0.5)
+  // --- v1.0.6 ---
+  readingList: path.join(__dirname, 'reading-list.html'), // lista de leitura
+  otherTabs: path.join(__dirname, 'other-tabs.html'), // abas de outros aparelhos
+  notes: path.join(__dirname, 'notes.html'), // notas por site
+  screenshot: path.join(__dirname, 'screenshot.html'), // editor de captura com anotação
+  focus: path.join(__dirname, 'focus.html'), // modo de foco: site bloqueado
+  kidBlocked: path.join(__dirname, 'kid-blocked.html'), // modo infantil: site bloqueado
+  pdf: path.join(__dirname, 'pdf.html'), // leitor de PDF com anotações (pdf.js)
+  sessions: path.join(__dirname, 'sessions.html'), // sessões salvas
+  cookies: path.join(__dirname, 'cookies.html'), // cookies por site
 };
 
 function internalUrl(page, hash) {
@@ -1038,6 +1152,30 @@ function setupSessionBlocking(ses) {
         return callback({ cancel: true });
       }
     }
+    // 0b) Modo infantil (v1.0.6, lote 6): só sites liberados pelos pais.
+    if (kidMode && kidMode._load().enabled && details.resourceType === 'main_frame') {
+      if (!kidMode.isAllowed(details.url)) {
+        return callback({ redirectURL: internalUrl('kidBlocked') });
+      }
+    }
+    // 0c) Modo de foco (v1.0.6, lote 5): sites de distração bloqueados durante o foco.
+    if (focusTimer && focusTimer.state === 'focus' && details.resourceType === 'main_frame') {
+      if (focusMode.isFocusBlocked(details.url, (settings.focusMode || {}).blockedSites || [])) {
+        return callback({ redirectURL: internalUrl('focus') });
+      }
+    }
+    // 0d) Bloqueador de mineração de cripto (v1.0.6, lote 6).
+    if (settings.minerBlocker !== false && isMinerUrl(details.url)) {
+      if (details.resourceType === 'main_frame') return callback({ redirectURL: internalUrl('error', new URLSearchParams({ url: details.url, code: '-6', desc: 'Mineração de criptomoeda bloqueada pelo Brisa.' }).toString()) });
+      return callback({ cancel: true });
+    }
+    // 0e) Modo lite (v1.0.6, lote 4): bloqueia imagens/vídeos pesados
+    // (economia client-side — não há servidor de compressão do Brisa).
+    if (liteMode && liteMode.shouldBlock(details, settings)) {
+      liteMode.recordBlocked(details.resourceType);
+      if (statsStore) statsStore.recordLiteSaved(details.resourceType === 'media' ? 900 * 1024 : 120 * 1024);
+      return callback({ cancel: true });
+    }
     // 1) HTTPS-only: sobe navegação http:// para https://
     if (settings.httpsOnly && details.resourceType === 'main_frame' && details.url.startsWith('http://')) {
       return callback({ redirectURL: 'https://' + details.url.slice('http://'.length) });
@@ -1050,6 +1188,7 @@ function setupSessionBlocking(ses) {
     blocker.onBeforeRequest(details, (response) => {
       if (response && response.cancel && tabInfo) {
         bumpBlocked(tabInfo.tabId, tabInfo.winCtx);
+        if (statsStore) statsStore.recordBlocked(details.resourceType);
       }
       callback(response || {});
     });
@@ -1173,18 +1312,29 @@ function setupSessionBlocking(ses) {
       receivedBytes: 0,
       state: 'progressing',
       startedAt: new Date().toISOString(),
+      speedBytesPerSec: 0,
+      _item: item, // DownloadItem (pausa/retomada) — nunca vai para o IPC (ver publicDownload)
+      _lastBytes: 0,
+      _lastAt: Date.now(),
     };
     downloads.set(record.id, record);
     item.on('updated', (_e, state) => {
-      record.receivedBytes = item.getReceivedBytes();
+      const now = Date.now();
+      const received = item.getReceivedBytes();
+      const dt = Math.max(1, now - record._lastAt) / 1000;
+      record.speedBytesPerSec = Math.round(Math.max(0, received - record._lastBytes) / dt);
+      record._lastBytes = received;
+      record._lastAt = now;
+      record.receivedBytes = received;
       record.totalBytes = item.getTotalBytes();
-      record.state = state === 'interrupted' ? 'interrupted' : 'progressing';
-      broadcast('download-updated', record);
+      record.state = state === 'interrupted' ? 'interrupted' : (item.isPaused() ? 'paused' : 'progressing');
+      broadcast('download-updated', publicDownload(record));
     });
     item.once('done', (_e, state) => {
       record.state = state === 'completed' ? 'completed' : (state === 'cancelled' ? 'cancelled' : 'interrupted');
       record.receivedBytes = item.getReceivedBytes();
-      broadcast('download-updated', record);
+      record.speedBytesPerSec = 0;
+      broadcast('download-updated', publicDownload(record));
     });
   });
 }
@@ -1275,6 +1425,8 @@ function tabPublicInfo(tab) {
     adblockDisabledForSite: siteAdblockDisabled(tab.url || ''),
     groupId: tabGroupStore.groupOfTab(tab.id),
     readable: !!tab.readable,
+    audible: !!tab.audible, // aba tocando áudio (v1.0.6, lote 8: volume por aba)
+    muted: !!tab.muted,
   };
 }
 
@@ -1306,19 +1458,58 @@ function sendTabsUpdate(ctx) {
 }
 
 function chromeBarHeight(ctx) {
-  let h = TOOLBAR_HEIGHT;
+  // Abas verticais (v1.0.6): a faixa de abas some do topo e a barra fica
+  // só com a navegação (56 px).
+  let h = settings.verticalTabs ? 56 : TOOLBAR_HEIGHT;
   if (ctx.translateBarVisible) h += TRANSLATE_BAR_HEIGHT;
   if (ctx.updateBarVisible) h += UPDATE_BAR_HEIGHT;
   return h;
+}
+// Largura ocupada na esquerda pela barra lateral e pelas abas verticais.
+function leftDockWidth(ctx) {
+  let w = 0;
+  if (ctx.sidebarView && settings.sidebarEnabled) w += settings.sidebarWidth || 368;
+  if (ctx.vtabsView && settings.verticalTabs) {
+    w += settings.verticalTabsCollapsed ? 56 : (settings.verticalTabsWidth || 220);
+  }
+  return w;
 }
 function layoutViews(ctx) {
   if (ctx.win.isDestroyed()) return;
   const [width, height] = ctx.win.getContentSize();
   const top = chromeBarHeight(ctx);
+  const left = leftDockWidth(ctx);
+  const contentW = Math.max(0, width - left);
+  const contentH = Math.max(0, height - top);
+  // Barra lateral (v1.0.6): trilho + painel à esquerda, abaixo da barra.
+  if (ctx.sidebarView) {
+    const sbW = settings.sidebarEnabled ? (settings.sidebarWidth || 368) : 0;
+    ctx.sidebarView.setBounds({ x: 0, y: top, width: sbW, height: contentH });
+    ctx.sidebarView.setVisible(!!settings.sidebarEnabled);
+  }
+  // Abas verticais (v1.0.6): coluna à esquerda (depois da lateral).
+  if (ctx.vtabsView) {
+    const vtX = settings.sidebarEnabled ? (settings.sidebarWidth || 368) : 0;
+    const vtW = settings.verticalTabs ? (settings.verticalTabsCollapsed ? 56 : (settings.verticalTabsWidth || 220)) : 0;
+    ctx.vtabsView.setBounds({ x: vtX, y: top, width: vtW, height: contentH });
+    ctx.vtabsView.setVisible(!!settings.verticalTabs);
+  }
+  // Tela dividida (v1.0.6, lote 7): duas abas lado a lado.
+  const split = splitState.get(ctx.win.webContents.id);
+  const panic = panicState.get(ctx.win.webContents.id);
   for (const tab of ctx.tabs) {
     if (!tab.view) continue;
-    const visible = tab.id === ctx.activeTabId;
-    tab.view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
+    let visible = tab.id === ctx.activeTabId;
+    let bounds = { x: left, y: top, width: contentW, height: contentH };
+    if (split && (tab.id === split.leftId || tab.id === split.rightId)) {
+      const ratio = split.ratio || 0.5;
+      const lw = Math.round(contentW * ratio);
+      if (tab.id === split.leftId) bounds = { x: left, y: top, width: lw, height: contentH };
+      else bounds = { x: left + lw, y: top, width: contentW - lw, height: contentH };
+      visible = true;
+    }
+    if (panic && panic.active && tab.id !== panic.keepTabId) visible = false;
+    tab.view.setBounds(bounds);
     tab.view.setVisible(visible);
   }
 }
@@ -1340,12 +1531,26 @@ function attachViewEvents(ctx, tab) {
     maybeApplyGeoOverrideOnNavigate(wc, url);
     sendTabsUpdate(ctx);
   });
-  wc.on('did-finish-load', () => { detectPageLanguage(ctx, tab); detectReader(ctx, tab); });
+  wc.on('did-finish-load', () => { detectPageLanguage(ctx, tab); detectReader(ctx, tab); indexHistoryContent(tab); scanProductPage(ctx, tab); });
+  wc.on('media-started-playing', () => { tab.audible = true; sendTabsUpdate(ctx); });
+  wc.on('media-paused', () => { tab.audible = false; sendTabsUpdate(ctx); });
+  // Busca na página (v1.0.6, lote 10): contador "3 de 12" na barra de busca.
+  wc.on('found-in-page', (_e, result) => {
+    broadcastTo(ctx, 'find-result', { tabId: tab.id, activeMatchOrdinal: result.activeMatchOrdinal, matches: result.matches, finalUpdate: result.finalUpdate });
+  });
   wc.on('dom-ready', () => {
+    if (settings.forceDarkMode) applyForceDarkMode(wc, tab.url || wc.getURL()).catch(() => {});
+    if (settings.liteMode) runInPage(wc, brisaLiteInject, !!settings.liteTextOnly).catch(() => {});
+    if (settings.autoplayBlocker !== false) runInPage(wc, brisaAutoplayBlock).catch(() => {});
     if (!settings.fingerprintProtection) return;
     const url = tab.url || wc.getURL();
     if (isAppInternalUrl(url)) return;
     runInPage(wc, brisaAntiFingerprint).catch(() => {});
+  });
+  // Menu de contexto (v1.0.6, lote 4: pesquisa por imagem; lote 6:
+  // dicionário e conversão de moeda na seleção; lote 10: abrir no app).
+  wc.on('context-menu', (_event, params) => {
+    buildPageContextMenu(ctx, tab, params);
   });
   wc.on('did-navigate-in-page', (_e, url) => {
     tab.url = url;
@@ -1426,6 +1631,12 @@ function closeTab(ctx, tabId) {
   const idx = ctx.tabs.findIndex((t) => t.id === tabId);
   if (idx === -1) return;
   const [tab] = ctx.tabs.splice(idx, 1);
+  // Continuar de onde parou (v1.0.6, lote 10): guarda abas fechadas
+  // recentemente — nunca de janela privada.
+  if (!ctx.isPrivate && tab.url && /^https?:\/\//.test(tab.url)) {
+    closedTabsStack.push({ url: tab.url, title: tab.title || tab.url, closedAt: new Date().toISOString() });
+    if (closedTabsStack.length > 20) closedTabsStack.shift();
+  }
   stopTranslatePolling(tab);
   if (tab.view) {
     if (tab.wcId != null) wcToTab.delete(tab.wcId);
@@ -1469,6 +1680,227 @@ function addToHistory(title, url) {
   if (historyStore.items.length > 500) historyStore.items.length = 500;
   saveJson('history.json', historyStore);
   scheduleGoogleUpload();
+}
+
+// --- v1.0.6: modo escuro forçado, autoplay, índice de conteúdo, preço ---
+const FORCE_DARK_CSS = [
+  'html { filter: invert(1) hue-rotate(180deg) !important; background: #ffffff !important; }',
+  'img, video, iframe, canvas, svg, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }',
+].join('\n');
+async function applyForceDarkMode(wc, url) {
+  if (!wc || wc.isDestroyed()) return;
+  if (!url || isAppInternalUrl(url) || !/^https?:\/\//.test(url)) return;
+  try {
+    // Respeita sites que já têm modo escuro próprio: se o fundo do body
+    // já é escuro, não inverte (evita "duplo escuro").
+    const bg = await runInPage(wc, function () {
+      try {
+        const cs = getComputedStyle(document.body || document.documentElement);
+        return cs.backgroundColor || '';
+      } catch (e) { return ''; }
+    });
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(String(bg || ''));
+    if (m) {
+      const lum = (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) / 255;
+      if (lum < 0.45) return; // site já escuro: respeita o modo dele
+    }
+    const key = await wc.insertCSS(FORCE_DARK_CSS);
+    return key;
+  } catch { /* sem modo escuro nesta página */ }
+}
+// Bloqueador de autoplay (v1.0.6, lote 10): pausa vídeos com som até o
+// usuário apertar play. Vídeo mudo continua liberado.
+function brisaAutoplayBlock() {
+  try {
+    function blockVideo(v) {
+      try {
+        if (!v.muted && !v.paused && v.autoplay) v.pause();
+        v.autoplay = false;
+      } catch (e) {}
+    }
+    document.querySelectorAll('video').forEach(blockVideo);
+    try {
+      const obs = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          for (const n of m.addedNodes || []) {
+            if (n && n.tagName === 'VIDEO') blockVideo(n);
+            if (n && n.querySelectorAll) n.querySelectorAll('video').forEach(blockVideo);
+          }
+        }
+      });
+      obs.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      setTimeout(() => { try { obs.disconnect(); } catch (e) {} }, 60000);
+    } catch (e) {}
+  } catch (e) { /* sem bloqueio de autoplay */ }
+}
+// Busca no histórico pelo conteúdo (v1.0.6, lote 7): guarda um índice de
+// texto (título + trecho do texto visível, limite de 2 KB) junto ao
+// registro de histórico. O índice fica só no aparelho; nada é enviado.
+async function indexHistoryContent(tab) {
+  try {
+    const url = tab.url || (tab.view && tab.view.webContents.getURL()) || '';
+    if (!/^https?:\/\//.test(url) || isAppInternalUrl(url)) return;
+    const wc = tab.view && tab.view.webContents;
+    if (!wc || wc.isDestroyed()) return;
+    const text = await runInPage(wc, function () {
+      try {
+        const t = (document.title || '') + ' ' + ((document.body && document.body.innerText) || '');
+        return t.replace(/\s+/g, ' ').trim().slice(0, 2000);
+      } catch (e) { return ''; }
+    });
+    if (!text) return;
+    const item = historyStore.items.find((h) => h.url === url);
+    if (item) {
+      item.snippet = text;
+      saveJson('history.json', historyStore);
+    }
+  } catch { /* sem índice de conteúdo */ }
+}
+// Comparador de preços (v1.0.6, lote 3): na página de produto, lê o preço
+// e os cupons visíveis e avisa a barra de ferramentas.
+async function scanProductPage(ctx, tab) {
+  try {
+    const url = tab.url || (tab.view && tab.view.webContents.getURL()) || '';
+    const shop = priceCompare.detectShop(url);
+    if (!shop || !priceCompare.isProductUrl(url)) return;
+    const wc = tab.view && tab.view.webContents;
+    if (!wc || wc.isDestroyed()) return;
+    const scan = await runInPage(wc, priceCompare.brisaPriceScan);
+    if (!scan) return;
+    let stats = null;
+    if (scan.price != null) stats = priceHistory.record(url, scan.title, scan.price);
+    broadcastTo(ctx, 'price-info', {
+      tabId: tab.id, shop: shop.name, url,
+      price: scan.price, title: scan.title,
+      coupons: scan.coupons || [],
+      history: stats,
+    });
+  } catch { /* sem comparação de preço */ }
+}
+
+// Menu de contexto da página (v1.0.6): pesquisa por imagem, dicionário,
+// conversão de moeda na seleção, lista de leitura, notas, abrir no app.
+function buildPageContextMenu(ctx, tab, params) {
+  const template = [];
+  const sel = (params.selectionText || '').trim();
+  if (params.mediaType === 'image' && params.srcURL) {
+    const imgUrl = params.srcURL;
+    template.push({
+      label: '🔍 Pesquisar imagem no Google Lens',
+      click: () => createTab(ctx, 'https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(imgUrl)),
+    });
+    template.push({
+      label: '🔍 Pesquisar imagem no Google Imagens',
+      click: () => createTab(ctx, 'https://www.google.com/searchbyimage?image_url=' + encodeURIComponent(imgUrl)),
+    });
+    template.push({ type: 'separator' });
+  }
+  if (sel) {
+    if (sel.length <= 40 && /^[A-Za-zÀ-úç-]+$/.test(sel)) {
+      template.push({
+        label: '📖 Ver significado de "' + sel + '"',
+        click: async () => {
+          const res = await dictionary.lookup(sel);
+          const msg = res.found
+            ? sel + ' — ' + res.definition + '\n(Fonte: ' + res.source + ')'
+            : (res.message || 'Nenhuma definição encontrada para "' + sel + '".');
+          dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Dicionário', message: msg });
+        },
+      });
+    }
+    const money = parseMoneySelection(sel);
+    if (money) {
+      template.push({
+        label: '💱 Converter ' + money.label + ' para reais',
+        click: async () => {
+          const rates = await getBcbRates();
+          const converted = omnibox.convertCurrency(
+            { kind: 'currency', value: money.value, from: money.currency, to: { code: 'BRL', name: 'reais' } },
+            rates,
+          );
+          const msg = converted != null
+            ? money.label + ' = ' + converted.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+              + '\n(Cotação do Banco Central, ' + (rates.USD ? 'US$ 1 = R$ ' + rates.USD.toFixed(2) : 'sem cotação') + ')'
+            : 'Não foi possível converter agora (cotação do Banco Central indisponível). Tente mais tarde.';
+          dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Conversor de moeda', message: msg });
+        },
+      });
+    }
+    template.push({ type: 'separator' });
+  }
+  if (params.linkURL) {
+    const link = params.linkURL;
+    template.push({
+      label: 'Abrir link em nova aba',
+      click: () => createTab(ctx, link),
+    });
+    const appUrl = socialAppUrl(link);
+    if (appUrl) {
+      template.push({
+        label: '📱 Abrir no aplicativo',
+        click: () => openSocialInApp(link, appUrl, ctx),
+      });
+    }
+    template.push({
+      label: 'Copiar endereço do link',
+      click: () => { try { require('electron').clipboard.writeText(link); } catch { /* ignora */ } },
+    });
+    template.push({ type: 'separator' });
+  }
+  template.push({
+    label: '🔖 Guardar esta página na lista de leitura',
+    click: () => { readingList.add(tab.url, tab.title); },
+  });
+  template.push({
+    label: '📝 Anotar neste site',
+    click: () => { if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send('open-notes-panel'); },
+  });
+  template.push({ type: 'separator' });
+  template.push({ label: 'Voltar', click: () => { if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.goBack(); } });
+  template.push({ label: 'Recarregar', click: () => { if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.reload(); } });
+  try {
+    Menu.buildFromTemplate(template).popup({ window: ctx.win, x: params.x, y: params.y });
+  } catch { /* sem menu */ }
+}
+// "US$ 49,99" / "$ 100" / "R$ 50" numa seleção de texto.
+function parseMoneySelection(text) {
+  const t = String(text || '').trim();
+  const m = /^(?:US\$|U\$|\$|R\$)\s*([\d.]+,\d{2}|[\d.]+)$/.exec(t) || /^([\d.]+,\d{2}|[\d.]+)\s*(?:dólares?|dolares?|USD)$/i.exec(t);
+  if (!m) return null;
+  const value = parseFloat(m[1].replace(/\./g, '').replace(',', '.'));
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const isBrl = /^R\$/.test(t);
+  return {
+    value,
+    label: (isBrl ? 'R$ ' : 'US$ ') + value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    currency: isBrl ? { code: 'BRL', name: 'reais' } : { code: 'USD', name: 'dólares', bcbSeries: 10813 },
+  };
+}
+// Links de rede social -> URL de app (instagram://, tiktok:// etc.).
+function socialAppUrl(link) {
+  try {
+    const u = new URL(link);
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'instagram.com' || host.endsWith('.instagram.com')) return 'instagram://';
+    if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) return 'tiktok://';
+    if (host === 'x.com' || host === 'twitter.com') return 'twitter://';
+    if (host === 'youtube.com' || host === 'youtu.be') {
+      const v = u.searchParams.get('v');
+      return v ? 'youtube://www.youtube.com/watch?v=' + v : 'youtube://';
+    }
+    return null;
+  } catch { return null; }
+}
+function openSocialInApp(link, appUrl, ctx) {
+  const { shell } = require('electron');
+  shell.openExternal(appUrl).then(() => {}).catch(() => {
+    // App não instalado (ou sem protocolo): abre no Brisa e avisa.
+    createTab(ctx, link);
+    dialog.showMessageBox(ctx.win, {
+      type: 'info', title: 'Brisa — Abrir no aplicativo',
+      message: 'Não foi possível abrir o aplicativo (ele pode não estar instalado). O link foi aberto no Brisa.',
+    }).catch(() => {});
+  });
 }
 
 function toggleBookmark(url, title) {
@@ -2266,6 +2698,16 @@ function setupPermissionHandlers(ses) {
       perms = (details.mediaTypes || []).map((t) => (t === 'video' ? 'camera' : 'microphone'));
     } else if (['camera', 'microphone', 'geolocation'].includes(permission)) {
       perms = [permission];
+    } else if (permission === 'notifications') {
+      // Bloqueador de pedidos de notificação (v1.0.6, lote 9): nega
+      // automaticamente (ligado por padrão), com exceções por site.
+      const host = hostOf(requestingUrl || '');
+      notificationBlockCount++;
+      if (settings.blockNotificationRequests !== false
+        && !(settings.notificationExceptions || []).some((p) => host === p || host.endsWith('.' + p))) {
+        return decide(false);
+      }
+      return decide(true);
     } else {
       return decide(false); // outras permissões (ex.: notificações) negadas por padrão
     }
@@ -2696,6 +3138,8 @@ function createMainWindow() {
   // padrão usa a sessão padrão (partição vazia); os demais usam
   // "persist:brisa-<id>", com cookies e dados separados.
   if (currentProfile.partition) ctx.sessionPartition = currentProfile.partition;
+  createSidebarView(ctx);
+  createVtabsView(ctx);
   win.once('ready-to-show', () => {
     console.log('[brisa] janela pronta em ' + (Date.now() - START_TIME) + ' ms');
   });
@@ -2708,6 +3152,77 @@ function createMainWindow() {
     setupBoostTray(win);
   }
   return win;
+}
+
+// --- v1.0.6: barra lateral e abas verticais (WebContentsViews à esquerda) ---
+// A barra de ferramentas (index.html) é o webContents da janela; as abas
+// são WebContentsViews por cima dela. A lateral e as abas verticais são
+// mais duas views, posicionadas por layoutViews() à esquerda da área de
+// conteúdo. A lateral usa webviewTag para embutir WhatsApp/Instagram/
+// YouTube Music sem abrir outra aba.
+function createSidebarView(ctx) {
+  try {
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        webviewTag: true,
+        partition: ctx.sessionPartition || undefined,
+      },
+    });
+    ctx.sidebarView = view;
+    ctx.win.contentView.addChildView(view);
+    view.webContents.loadFile(path.join(__dirname, 'sidebar.html')).catch(() => {});
+    view.setVisible(!!settings.sidebarEnabled);
+  } catch (err) { console.log('[brisa] barra lateral indisponível:', err.message); }
+}
+function createVtabsView(ctx) {
+  try {
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        partition: ctx.sessionPartition || undefined,
+      },
+    });
+    ctx.vtabsView = view;
+    ctx.win.contentView.addChildView(view);
+    view.webContents.loadFile(path.join(__dirname, 'vertical-tabs.html')).catch(() => {});
+    view.setVisible(!!settings.verticalTabs);
+  } catch (err) { console.log('[brisa] abas verticais indisponíveis:', err.message); }
+}
+
+// Cotação do dólar/euro (Banco Central, PTAX) com cache de 1h — usada pelo
+// conversor de moeda (omnibox, seleção e nova aba). Sem rede, devolve o
+// cache antigo (com flag) ou {} — nunca inventa cotação.
+async function fetchBcbSeries(series) {
+  const url = 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.' + series + '/dados/ultimos/1?formato=json';
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error('BCB respondeu ' + res.status + '.');
+  const data = await res.json();
+  const item = Array.isArray(data) && data[0];
+  const v = item && parseFloat(String(item.valor).replace(',', '.'));
+  if (!Number.isFinite(v)) throw new Error('Resposta do BCB sem valor.');
+  return { value: v, date: item.data || null };
+}
+async function getBcbRates() {
+  const now = Date.now();
+  if (bcbRateCache.at && now - bcbRateCache.at < 60 * 60 * 1000 && bcbRateCache.rates.USD) {
+    return { ...bcbRateCache.rates, cached: true };
+  }
+  const rates = {};
+  try { rates.USD = (await fetchBcbSeries(10813)).value; } catch { /* sem dólar */ }
+  try { rates.EUR = (await fetchBcbSeries(21619)).value; } catch { /* sem euro */ }
+  if (rates.USD || rates.EUR) {
+    bcbRateCache = { rates, at: now };
+    return { ...rates, cached: false };
+  }
+  if (bcbRateCache.rates.USD) return { ...bcbRateCache.rates, cached: true, stale: true };
+  return {};
 }
 
 // Ícone na bandeja do sistema para a inicialização rápida: o Brisa fica
@@ -2765,25 +3280,34 @@ function createPrivateWindow() {
 // atualização baixada e pronta, o topo do menu mostra "Reiniciar para
 // atualizar" (v1.0.4) — igual ao Chrome.
 function buildMainMenuTemplate(ctx) {
+  // Barra limpa (v1.0.6): os botões das funções novas saíram da barra e
+  // vivem aqui, organizados por seção. A ação do menu é enviada à faixa de
+  // ferramentas, que reutiliza o handler do botão correspondente — funciona
+  // mesmo com o botão escondido (o clique é programático).
+  const menuAction = (action) => () => {
+    if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send('menu-action', action);
+  };
+  const header = (label) => ({ label, enabled: false });
   const template = [
+    header('Navegação'),
     { label: 'Nova guia', accelerator: 'CmdOrCtrl+T', click: () => createTab(ctx, internalUrl('newtab')) },
     { label: 'Nova janela privada', click: () => createPrivateWindow() },
-    { type: 'separator' },
+    { label: '☆ Adicionar aos favoritos', accelerator: 'CmdOrCtrl+D', click: menuAction('bookmark') },
     { label: 'Favoritos', click: () => createTab(ctx, internalUrl('bookmarks')) },
     { label: 'Histórico', click: () => createTab(ctx, internalUrl('history')) },
     { label: 'Downloads', click: () => createTab(ctx, internalUrl('downloads')) },
-    { label: '🧩 Loja de Extensões', click: () => createTab(ctx, internalUrl('extensions')) },
-    { label: '🎨 Loja de Temas', click: () => createTab(ctx, internalUrl('themes')) },
-    { label: '⚡ Desempenho', click: () => createTab(ctx, internalUrl('desempenho')) },
+    { label: '🔖 Lista de leitura', click: () => createTab(ctx, internalUrl('readingList')) },
+    { label: '📝 Minhas notas', click: () => createTab(ctx, internalUrl('notes')) },
+    { label: '🗂 Sessões salvas', click: () => createTab(ctx, internalUrl('sessions')) },
+    { label: '📱 Abas de outros aparelhos', click: () => createTab(ctx, internalUrl('otherTabs')) },
+    { label: '👤 Trocar de perfil', click: menuAction('profile') },
     { type: 'separator' },
-    { label: '📖 Modo de leitura', click: async () => { const t = getActiveTab(ctx); if (t) { const r = await openReaderForTab(ctx, t); if (!r.ok) dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Modo de leitura', message: r.error || 'Não foi possível abrir o modo de leitura.' }); } } },
-    { label: '📱 Criar QR code desta página', click: () => { const t = getActiveTab(ctx); const url = t && t.url ? t.url : ''; createTab(ctx, internalUrl('qr') + '#' + encodeURIComponent(url)); } },
-    { label: '📷 Capturar página visível', click: async () => { const r = await capturePageScreenshot(ctx, 'visible'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
-    { label: '📷 Capturar página inteira', click: async () => { const r = await capturePageScreenshot(ctx, 'full'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura da página inteira salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
-    { type: 'separator' },
-    { label: '📥 Importar do Chrome...', click: () => createTab(ctx, internalUrl('import')) },
-    { type: 'separator' },
-    { label: 'Configurações', click: () => createTab(ctx, internalUrl('settings')) },
+    header('Privacidade e segurança'),
+    { label: '🔐 VPN', click: menuAction('vpn') },
+    { label: '⛏️ Bloqueador de mineração de cripto', type: 'checkbox', checked: settings.minerBlocker !== false, click: menuAction('toggle-miner') },
+    { label: '🛡️ Selo de segurança deste site', click: menuAction('security') },
+    { label: '🕵️ Verificar senhas vazadas', click: () => createTab(ctx, internalUrl('settings')) },
+    { label: '🍪 Cookies por site', click: () => createTab(ctx, internalUrl('cookies')) },
     {
       label: 'Limpar dados de navegação...',
       click: async () => {
@@ -2795,6 +3319,51 @@ function buildMainMenuTemplate(ctx) {
       },
     },
     { type: 'separator' },
+    header('Foco e bem-estar'),
+    { label: '🍅 Modo de foco (Pomodoro)', click: menuAction('focus') },
+    { label: '🧒 Modo infantil', click: () => createTab(ctx, internalUrl('settings')) },
+    { label: '🪶 Modo lite (economia de dados)', type: 'checkbox', checked: !!settings.liteMode, click: menuAction('toggle-lite') },
+    { label: '🔋 Economia extrema de bateria', type: 'checkbox', checked: !!settings.extremeBatterySaver, click: menuAction('toggle-extreme-battery') },
+    { label: '🔊 Ler a página em voz alta', click: menuAction('tts') },
+    { label: '📖 Modo de leitura', click: async () => { const t = getActiveTab(ctx); if (t) { const r = await openReaderForTab(ctx, t); if (!r.ok) dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Modo de leitura', message: r.error || 'Não foi possível abrir o modo de leitura.' }); } } },
+    { type: 'separator' },
+    header('Ferramentas'),
+    { label: '▤ Barra lateral (WhatsApp, Instagram, música)', click: menuAction('sidebar') },
+    { label: '↕️ Abas verticais', type: 'checkbox', checked: !!settings.verticalTabs, click: menuAction('toggle-vertical-tabs') },
+    { label: '🌙 Modo escuro forçado', type: 'checkbox', checked: !!settings.forceDarkMode, click: menuAction('toggle-dark') },
+    { label: '📚 Dicionário (duplo clique numa palavra)', click: menuAction('dictionary') },
+    {
+      label: '🔐 Gerador de senha forte',
+      click: async () => {
+        const pwd = generatePassword({ length: 16, symbols: true });
+        const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Senha forte', message: 'Senha gerada:\n' + pwd.password + '\n\nEntropia: ' + Math.round(pwd.entropy) + ' bits. Use-a num formulário de cadastro — o Brisa oferece para salvá-la no gerenciador de senhas.', buttons: ['Copiar senha', 'Fechar'], defaultId: 1 });
+        if (b.response === 0) { try { require('electron').clipboard.writeText(pwd.password); } catch { /* ignora */ } }
+      },
+    },
+    { label: '📷 Capturar com recorte e anotação', click: async () => { await startRegionCapture(ctx); } },
+    { label: '📷 Capturar página visível', click: async () => { const r = await capturePageScreenshot(ctx, 'visible'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
+    { label: '📷 Capturar página inteira', click: async () => { const r = await capturePageScreenshot(ctx, 'full'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura da página inteira salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
+    { label: '📱 Criar QR code desta página', click: () => { const t = getActiveTab(ctx); const url = t && t.url ? t.url : ''; createTab(ctx, internalUrl('qr') + '#' + encodeURIComponent(url)); } },
+    { label: '📷 Ler QR code com a câmera', click: () => createTab(ctx, internalUrl('qr')) },
+    { label: '💬 Tradução de legendas', click: menuAction('subtitles') },
+    { label: '⬇️ Baixar vídeo desta página', click: menuAction('media') },
+    { label: '⧉ Vídeo flutuante (PiP)', click: menuAction('pip') },
+    { label: '🖼️ Pesquisar imagem no Google Lens', click: () => createTab(ctx, 'https://lens.google.com/upload') },
+    { label: '↗ Compartilhar esta página', click: menuAction('share') },
+    { label: '💼 Workspaces', click: menuAction('workspace') },
+    { label: '⬌ Dividir tela', accelerator: 'CmdOrCtrl+Shift+S', click: () => { const t = getActiveTab(ctx); if (t) toggleSplit(ctx); } },
+    { label: '🚨 Botão de pânico (esconder abas)', accelerator: 'CmdOrCtrl+Shift+P', click: () => togglePanic(ctx) },
+    { label: '🖨 Impressão limpa', click: async () => { await printClean(ctx); } },
+    { label: '📄 Salvar página como PDF', click: async () => { const t = getActiveTab(ctx); if (!t || !t.view) return; try { const data = await t.view.webContents.printToPDF({ printBackground: true, pageSize: 'A4' }); const savePath = path.join(app.getPath('downloads'), 'Brisa-pagina-' + Date.now().toString(36) + '.pdf'); fs.writeFileSync(savePath, data); } catch { /* ignora */ } } },
+    { type: 'separator' },
+    header('Brisa'),
+    { label: '🧩 Loja de Extensões', click: () => createTab(ctx, internalUrl('extensions')) },
+    { label: '🎨 Loja de Temas', click: () => createTab(ctx, internalUrl('themes')) },
+    { label: '⚡ Desempenho', click: () => createTab(ctx, internalUrl('desempenho')) },
+    { label: '📥 Importar do Chrome...', click: () => createTab(ctx, internalUrl('import')) },
+    { label: '☁️ Sincronização com o celular', click: () => createTab(ctx, internalUrl('settings')) },
+    { label: '🧹 Personalizar barra de ferramentas', click: () => createTab(ctx, internalUrl('settings', 'toolbar-customize')) },
+    { label: 'Configurações', click: () => createTab(ctx, internalUrl('settings')) },
     {
       label: 'Sobre o Brisa',
       click: () => createTab(ctx, internalUrl('settings', 'sobre')),
@@ -2918,6 +3487,23 @@ function registerIpc() {
     // Inicialização rápida / tarefa de atualização (v1.0.5): sincroniza
     // o registro e a tarefa agendada do Windows quando a opção muda.
     if ('startupBoost' in partial || 'autoUpdate' in partial) syncWindowsFeatures().catch(() => {});
+    // v1.0.6: barra lateral / abas verticais mudam o layout das views.
+    if ('sidebarEnabled' in partial || 'sidebarWidth' in partial || 'verticalTabs' in partial
+      || 'verticalTabsWidth' in partial || 'verticalTabsCollapsed' in partial) {
+      for (const ctx of windows.values()) layoutViews(ctx);
+    }
+    // v1.0.6: modo escuro forçado liga/desliga na aba ativa.
+    if ('forceDarkMode' in partial) {
+      for (const ctx of windows.values()) {
+        const tab = getActiveTab(ctx);
+        if (tab && tab.view && !tab.view.webContents.isDestroyed()) {
+          if (partial.forceDarkMode) applyForceDarkMode(tab.view.webContents, tab.url).catch(() => {});
+          else tab.view.webContents.reload();
+        }
+      }
+    }
+    // v1.0.6: tema automático — aplica na hora quando ligado.
+    if ('autoTheme' in partial) { try { applyAutoTheme(); } catch { /* ignora */ } }
     saveJson('settings.json', settings);
     broadcast('settings-changed', { settings });
     for (const ctx of windows.values()) sendTabsUpdate(ctx);
@@ -2941,7 +3527,7 @@ function registerIpc() {
     return { ok: true };
   });
 
-  ipcMain.handle('downloads-get', async () => ({ ok: true, items: [...downloads.values()].reverse() }));
+  ipcMain.handle('downloads-get', async () => ({ ok: true, items: [...downloads.values()].reverse().map(publicDownload) }));
   ipcMain.handle('download-open', async (_e, savePath) => {
     if (savePath && fs.existsSync(savePath)) shell.showItemInFolder(savePath);
     return { ok: true };
@@ -3568,6 +4154,1422 @@ function registerIpc() {
 // ---------------------------------------------------------------------------
 // Inicialização
 // ---------------------------------------------------------------------------
+  // =========================================================================
+  // v1.0.6 — 68 funcionalidades (lotes 1–10)
+  // =========================================================================
+  //
+  // NOTA: estes handlers ficam no nível do módulo (fora de registerIpc()),
+  // por isso usam o withCtx de nível de módulo abaixo — o mesmo helper que
+  // existe como const local dentro de registerIpc() (a versão local faz
+  // sombra desta aqui dentro daquela função; fora dela, vale esta).
+  const withCtx = (handler) => async (event, ...args) => {
+    const ctx = getCtxFromSender(event.sender);
+    if (!ctx) return { ok: false, error: 'janela não encontrada' };
+    return handler(ctx, ...args);
+  };
+
+  // --- Bloqueador de pedidos de notificação (lote 9) — contador ---
+  ipcMain.handle('notification-blocked-count', async () => ({ ok: true, count: notificationBlockCount }));
+
+  // --- Sincronização PC ↔ celular (lote 1) — contrato brisa-sync.json ---
+  function syncPendingPath() { return path.join(userData, 'sync-pending.json'); }
+  function loadSyncPending() {
+    try { return JSON.parse(fs.readFileSync(syncPendingPath(), 'utf8')); } catch { return { sentTabs: [], receivedTabs: [], receivedOpenTabs: [] }; }
+  }
+  function saveSyncPending(data) {
+    try { fs.writeFileSync(syncPendingPath(), JSON.stringify(data, null, 2), 'utf8'); } catch { /* ignora */ }
+  }
+  function collectSyncLocal() {
+    const pending = loadSyncPending();
+    const openTabs = [];
+    for (const ctx of windows.values()) {
+      if (ctx.isPrivate) continue;
+      for (const tab of ctx.tabs) {
+        if (!tab.url || !/^https?:\/\//.test(tab.url)) continue;
+        openTabs.push({
+          deviceId: brisaSync.getDeviceId(), deviceName: brisaSync.getDeviceName(),
+          url: tab.url, title: tab.title || tab.url, updatedAt: new Date().toISOString(),
+        });
+      }
+    }
+    return {
+      bookmarks: bookmarks.items.map((b) => ({ url: b.url, title: b.title, createdAt: b.addedAt || b.createdAt || '' })),
+      history: historyStore.items.slice(0, 500).map((h) => ({ url: h.url, title: h.title, visitedAt: h.visitedAt })),
+      passwords: passwordStore.list().map((l) => ({ site: l.origin, username: l.username, password: l.password, updatedAt: l.updatedAt || l.createdAt })),
+      sentTabs: pending.sentTabs || [],
+      openTabs,
+      extensions: extensionStore.items.map((e) => ({ storeId: e.id, name: e.name, enabled: !!e.enabled, installedAt: e.installedAt || '', updatedAt: e.updatedAt || '' })),
+    };
+  }
+  function applySyncMerged(merged) {
+    if (!merged) return { applied: {} };
+    const applied = {};
+    // Favoritos (união por URL, sem apagar os locais).
+    if (Array.isArray(merged.bookmarks)) {
+      const seen = new Set(bookmarks.items.map((b) => b.url));
+      let added = 0;
+      for (const b of merged.bookmarks) {
+        if (b.url && !seen.has(b.url)) {
+          bookmarks.items.push({ url: b.url, title: b.title || b.url, addedAt: b.createdAt || new Date().toISOString() });
+          seen.add(b.url);
+          added++;
+        }
+      }
+      if (added) saveJson('bookmarks.json', bookmarks);
+      applied.bookmarksAdded = added;
+    }
+    // Histórico (união por URL).
+    if (Array.isArray(merged.history)) {
+      const seen = new Set(historyStore.items.map((h) => h.url));
+      let added = 0;
+      for (const h of merged.history) {
+        if (h.url && !seen.has(h.url)) {
+          historyStore.items.push({ title: h.title || h.url, url: h.url, visitedAt: h.visitedAt || new Date().toISOString(), visits: 1 });
+          seen.add(h.url);
+          added++;
+        }
+      }
+      if (added) { historyStore.items.sort((a, b) => String(b.visitedAt).localeCompare(String(a.visitedAt))); saveJson('history.json', historyStore); }
+      applied.historyAdded = added;
+    }
+    // Senhas (união por site+username; a mais recente vence).
+    if (Array.isArray(merged.passwords)) {
+      let added = 0;
+      for (const p of merged.passwords) {
+        const found = passwordStore.findForOrigin(p.site);
+        if (!found || found.username !== p.username) {
+          passwordStore.upsert({ origin: p.site, username: p.username, password: p.password, source: 'sync' });
+          added++;
+        } else if (String(p.updatedAt || '') > String(found.updatedAt || '')) {
+          passwordStore.update(found.id, { password: p.password });
+          added++;
+        }
+      }
+      applied.passwordsAdded = added;
+    }
+    // Abas enviadas de outros aparelhos (não as que este PC enviou).
+    if (Array.isArray(merged.sentTabs)) {
+      const pending = loadSyncPending();
+      const mine = brisaSync.getDeviceId();
+      const incoming = merged.sentTabs.filter((t) => t.fromDeviceId !== mine);
+      const seen = new Set((pending.receivedTabs || []).map((t) => t.url + '\n' + t.fromDeviceId));
+      let added = 0;
+      for (const t of incoming) {
+        if (!seen.has(t.url + '\n' + t.fromDeviceId)) {
+          pending.receivedTabs = [...(pending.receivedTabs || []), t];
+          seen.add(t.url + '\n' + t.fromDeviceId);
+          added++;
+        }
+      }
+      pending.receivedOpenTabs = (merged.openTabs || []).filter((t) => t.deviceId !== mine);
+      saveSyncPending(pending);
+      applied.sentTabsReceived = added;
+    }
+    return { applied };
+  }
+  // Campos planos (a UI de Configurações e o smoke test leem res.enabled,
+  // res.driveSignedIn, res.hasKey, res.lastSyncAt, res.lastMerged).
+  ipcMain.handle('sync-status', async () => {
+    const st = brisaSync.getStatus();
+    return { ok: true, enabled: st.syncEnabled, driveConfigured: st.driveConfigured, driveSignedIn: st.driveSignedIn, driveEmail: st.driveEmail, hasKey: st.hasKey, lastSyncAt: st.lastSyncAt, lastMerged: st.lastMerged, deviceId: st.deviceId };
+  });
+  ipcMain.handle('sync-enable', async (_e, enabled) => {
+    const r = brisaSync.setEnabled(enabled);
+    if (enabled && !brisaSync.hasKey()) brisaSync.generateKey();
+    return { ok: true, ...r, code: brisaSync.getCode() };
+  });
+  ipcMain.handle('sync-generate-code', async () => {
+    brisaSync.generateKey();
+    return { ok: true, code: brisaSync.getCode() };
+  });
+  ipcMain.handle('sync-set-code', async (_e, code) => brisaSync.setKeyFromCode(code));
+  ipcMain.handle('sync-now', async () => {
+    try {
+      const local = collectSyncLocal();
+      const res = await brisaSync.syncNow(local);
+      if (!res.ok) return { ok: false, error: res.error };
+      const applied = applySyncMerged(res.merged);
+      // Extensões vindas do outro aparelho (lote 10): instala as que
+      // faltam aqui e desliga as removidas lá — avisando o que mudou.
+      const extChanges = await applySyncExtensions(res.merged.extensions || []);
+      broadcast('bookmarks-updated', bookmarks.items);
+      for (const ctx of windows.values()) sendTabsUpdate(ctx);
+      return { ok: true, lastSyncAt: res.lastSyncAt, merged: res.merged && brisaSync.getStatus().lastMerged, applied: applied.applied, extensions: extChanges };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+  async function applySyncExtensions(remoteExtensions) {
+    const changes = { installed: [], disabled: [], skipped: [] };
+    try {
+      const localIds = new Set(extensionStore.items.map((e) => e.id));
+      for (const ext of remoteExtensions) {
+        if (!ext.storeId || !ext.enabled) continue;
+        if (localIds.has(ext.storeId)) continue;
+        // Instala via a loja (download do .crx) — sem rede, registra como pendente.
+        try {
+          const installed = await installExtensionFromStore(ext.storeId);
+          changes.installed.push(installed.name || ext.storeId);
+        } catch (err) {
+          changes.skipped.push({ id: ext.storeId, error: String(err.message || err) });
+        }
+      }
+      const remoteIds = new Set(remoteExtensions.filter((e) => e.enabled).map((e) => e.storeId));
+      for (const local of [...extensionStore.items]) {
+        if (!remoteIds.has(local.id) && local.source === 'sync') {
+          // Removida no outro aparelho: desliga aqui (não apaga os arquivos).
+          try {
+            extSession().removeExtension(local.id);
+            loadedExtensions.delete(local.id);
+            local.enabled = false;
+            changes.disabled.push(local.name || local.id);
+          } catch { /* ignora */ }
+        }
+      }
+      if (changes.installed.length || changes.disabled.length) saveExtensionStore();
+    } catch { /* sincronização de extensões é melhor esforço */ }
+    return changes;
+  }
+  ipcMain.handle('sync-send-tab', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.url || !/^https?:\/\//.test(tab.url)) return { ok: false, error: 'Abra uma página da internet para enviar.' };
+    const pending = loadSyncPending();
+    pending.sentTabs = pending.sentTabs || [];
+    pending.sentTabs.push({
+      url: tab.url, title: tab.title || tab.url,
+      sentAt: new Date().toISOString(),
+      fromDeviceId: brisaSync.getDeviceId(), fromDeviceName: brisaSync.getDeviceName(),
+    });
+    saveSyncPending(pending);
+    // Sincroniza na hora para a aba chegar logo no celular.
+    try {
+      const res = await brisaSync.syncNow(collectSyncLocal());
+      if (res.ok) applySyncMerged(res.merged);
+      return { ok: true, synced: !!res.ok };
+    } catch (err) {
+      return { ok: true, synced: false, error: String(err.message || err) };
+    }
+  }));
+  ipcMain.handle('sync-received-tabs', async () => {
+    const pending = loadSyncPending();
+    return { ok: true, sentTabs: pending.receivedTabs || [], openTabs: pending.receivedOpenTabs || [] };
+  });
+  ipcMain.handle('sync-open-sent-tab', withCtx(async (ctx, url) => {
+    const pending = loadSyncPending();
+    pending.receivedTabs = (pending.receivedTabs || []).filter((t) => t.url !== url);
+    saveSyncPending(pending);
+    createTab(ctx, url);
+    return { ok: true };
+  }));
+
+  // --- Barra lateral (lote 1) ---
+  ipcMain.handle('sidebar-toggle', async (_e, show) => {
+    const next = typeof show === 'boolean' ? show : !settings.sidebarEnabled;
+    settings.sidebarEnabled = next;
+    saveJson('settings.json', settings);
+    for (const ctx of windows.values()) layoutViews(ctx);
+    broadcast('settings-changed', { settings });
+    return { ok: true, enabled: next };
+  });
+  ipcMain.handle('sidebar-set-width', async (_e, width) => {
+    settings.sidebarWidth = Math.max(280, Math.min(640, parseInt(width, 10) || 368));
+    saveJson('settings.json', settings);
+    for (const ctx of windows.values()) layoutViews(ctx);
+    return { ok: true };
+  });
+  ipcMain.handle('sidebar-panel', async (_e, panel) => {
+    settings.sidebarPanel = panel || null;
+    saveJson('settings.json', settings);
+    return { ok: true };
+  });
+
+  // --- Abas verticais (lote 1) ---
+  ipcMain.handle('vtabs-set-width', async (_e, width) => {
+    settings.verticalTabsWidth = Math.max(48, Math.min(400, parseInt(width, 10) || 220));
+    saveJson('settings.json', settings);
+    for (const ctx of windows.values()) layoutViews(ctx);
+    return { ok: true };
+  });
+  ipcMain.handle('vtabs-set-collapsed', async (_e, collapsed) => {
+    settings.verticalTabsCollapsed = !!collapsed;
+    saveJson('settings.json', settings);
+    for (const ctx of windows.values()) layoutViews(ctx);
+    return { ok: true };
+  });
+
+  // --- Modo escuro forçado (lote 1) ---
+  ipcMain.handle('darkmode-toggle', withCtx(async (ctx) => {
+    settings.forceDarkMode = !settings.forceDarkMode;
+    saveJson('settings.json', settings);
+    const tab = getActiveTab(ctx);
+    if (tab && tab.view && !tab.view.webContents.isDestroyed()) {
+      if (settings.forceDarkMode) await applyForceDarkMode(tab.view.webContents, tab.url);
+      else tab.view.webContents.reload();
+    }
+    broadcast('settings-changed', { settings });
+    return { ok: true, enabled: settings.forceDarkMode };
+  }));
+
+  // --- VPN (lote 1) — honesta: sem servidor do Brisa ---
+  // Campos planos (a UI de Configurações e a barra leem res.status,
+  // res.message, res.current, res.configs, res.detected). O status é
+  // 'connected' | 'disconnected' | 'not-configured' — nunca finge conexão.
+  ipcMain.handle('vpn-status', async () => {
+    const st = vpnManager.getStatus();
+    const detected = await vpnManager.detect();
+    const status = st.connected ? 'connected' : (st.hasAnyOption ? 'disconnected' : 'not-configured');
+    const message = st.connected
+      ? 'Conectado — ' + (st.active && st.active.name ? st.active.name : 'VPN')
+      : (st.hasAnyOption
+        ? 'VPN configurada, desconectada.'
+        : 'Nenhuma VPN configurada — importe uma configuração WireGuard/OpenVPN ou instale o Cloudflare WARP.');
+    return { ok: true, status, message, connected: st.connected, current: st.active || null, configs: st.configs, lastError: st.lastError, detected };
+  });
+  ipcMain.handle('vpn-detect', async () => ({ ok: true, detected: await vpnManager.detect() }));
+  ipcMain.handle('vpn-import', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog({
+      title: 'Importar configuração de VPN',
+      filters: [
+        { name: 'WireGuard (.conf)', extensions: ['conf'] },
+        { name: 'OpenVPN (.ovpn)', extensions: ['ovpn'] },
+        { name: 'Todos os arquivos', extensions: ['*'] },
+      ],
+      properties: ['openFile'],
+    });
+    if (canceled || !filePaths[0]) return { ok: false, error: 'cancelado' };
+    try { return vpnManager.importConfig(filePaths[0]); }
+    catch (err) { return { ok: false, error: String(err.message || err) }; }
+  });
+  ipcMain.handle('vpn-remove', async (_e, id) => vpnManager.removeConfig(id));
+  ipcMain.handle('vpn-connect', async (_e, id) => vpnManager.connect(id));
+  ipcMain.handle('vpn-disconnect', async () => vpnManager.disconnect());
+  ipcMain.handle('vpn-connect-warp', async () => vpnManager.connectWarp());
+
+  // --- Verificador de senhas vazadas (lote 1) — HIBP k-anonymity ---
+  ipcMain.handle('passwords-check-breaches', async (event) => {
+    const logins = passwordStore.list();
+    if (!logins.length) return { ok: true, results: [], total: 0 };
+    const results = await hibp.checkLogins(logins, undefined, (p) => {
+      try { event.sender.send('passwords-breach-progress', p); } catch { /* ignora */ }
+    });
+    return { ok: true, results, total: results.length, pwned: results.filter((r) => r.pwned).length };
+  });
+
+  // --- Baixar vídeo (lote 2) — só mídia direta; streams protegidos não ---
+  ipcMain.handle('media-list', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
+    try {
+      const found = await runInPage(tab.view.webContents, function () {
+        try {
+          const out = [];
+          const seen = {};
+          function add(src, kind, label) {
+            if (!src || seen[src]) return;
+            if (src.startsWith('blob:') || src.startsWith('data:')) {
+              out.push({ src, kind, label, downloadable: false, reason: 'Stream/blob — o vídeo é entregue em pedaços e não pode ser baixado como arquivo direto.' });
+              seen[src] = true;
+              return;
+            }
+            if (!/^https?:\/\//.test(src)) return;
+            out.push({ src, kind, label, downloadable: /\.(mp4|webm|mkv|mov|mp3|m4a|ogg|wav)(\?|#|$)/i.test(src), reason: '' });
+            seen[src] = true;
+          }
+          document.querySelectorAll('video').forEach((v) => {
+            add(v.currentSrc || v.src, 'video', (v.title || 'Vídeo da página'));
+            v.querySelectorAll('source').forEach((s) => add(s.src, 'video', 'Fonte de vídeo'));
+          });
+          document.querySelectorAll('audio').forEach((a) => add(a.currentSrc || a.src, 'audio', 'Áudio da página'));
+          document.querySelectorAll('a[href]').forEach((a) => {
+            const href = a.href;
+            if (/\.(mp4|webm|mkv|mov|mp3|m4a|ogg|wav)(\?|#|$)/i.test(href)) add(href, 'video', (a.textContent || 'Arquivo de mídia').trim().slice(0, 60));
+          });
+          return out.slice(0, 20);
+        } catch (e) { return []; }
+      });
+      return { ok: true, items: found || [], url: tab.url };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }));
+  ipcMain.handle('media-download', withCtx(async (ctx, url) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
+    if (!/^https?:\/\//.test(url)) return { ok: false, error: 'URL inválida.' };
+    try {
+      tab.view.webContents.downloadURL(url);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }));
+
+  // --- Vídeo flutuante PiP (lote 2) ---
+  ipcMain.handle('pip-toggle', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
+    try {
+      const res = await runInPage(tab.view.webContents, function () {
+        try {
+          if (document.pictureInPictureElement) {
+            document.exitPictureInPicture();
+            return { ok: true, active: false };
+          }
+          const videos = [...document.querySelectorAll('video')].filter((v) => v.readyState >= 2);
+          const v = videos.find((x) => !x.paused) || videos[0];
+          if (!v) return { ok: false, error: 'Nenhum vídeo nesta página.' };
+          return v.requestPictureInPicture().then(() => ({ ok: true, active: true }))
+            .catch((err) => ({ ok: false, error: String((err && err.message) || err) }));
+        } catch (e) { return { ok: false, error: String(e.message || e) }; }
+      });
+      return res || { ok: false, error: 'Não foi possível ativar o PiP.' };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }));
+
+  // --- Ler em voz alta (lote 2) — speechSynthesis no renderer da aba ---
+  ipcMain.handle('tts-speak', withCtx(async (ctx, options) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
+    const rate = (options && options.rate) || 1;
+    try {
+      const res = await runInPage(tab.view.webContents, function (rateArg) {
+        try {
+          if (!('speechSynthesis' in window)) return { ok: false, error: 'Leitura em voz alta indisponível neste sistema.' };
+          window.speechSynthesis.cancel();
+          const text = (document.body && document.body.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 20000);
+          if (!text) return { ok: false, error: 'Nada para ler nesta página.' };
+          const u = new SpeechSynthesisUtterance(text);
+          const voices = window.speechSynthesis.getVoices();
+          const pt = voices.find((v) => /^pt[-_]BR/i.test(v.lang)) || voices.find((v) => /^pt/i.test(v.lang));
+          if (pt) u.voice = pt;
+          u.lang = 'pt-BR';
+          u.rate = rateArg || 1;
+          window.speechSynthesis.speak(u);
+          window.__brisaTtsState = { speaking: true, rate: rateArg || 1 };
+          return { ok: true, chars: text.length, voice: pt ? pt.name : null };
+        } catch (e) { return { ok: false, error: String(e.message || e) }; }
+      }, rate);
+      return res || { ok: false };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }));
+  ipcMain.handle('tts-pause', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view) return { ok: false };
+    try { await runInPage(tab.view.webContents, function () { try { window.speechSynthesis.pause(); } catch (e) {} }); return { ok: true }; }
+    catch { return { ok: false }; }
+  }));
+  ipcMain.handle('tts-resume', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view) return { ok: false };
+    try { await runInPage(tab.view.webContents, function () { try { window.speechSynthesis.resume(); } catch (e) {} }); return { ok: true }; }
+    catch { return { ok: false }; }
+  }));
+  ipcMain.handle('tts-stop', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view) return { ok: false };
+    try { await runInPage(tab.view.webContents, function () { try { window.speechSynthesis.cancel(); } catch (e) {} }); return { ok: true }; }
+    catch { return { ok: false }; }
+  }));
+
+  // --- Legendas traduzidas ao vivo (lote 5) ---
+  ipcMain.handle('subtitle-translate', async (event, text, targetLang) => {
+    try {
+      const translated = await translateRaw(String(text || ''), 'auto', targetLang || settings.translateTarget || 'pt');
+      const sender = event.sender;
+      if (sender && !sender.isDestroyed()) {
+        sender.executeJavaScript('window.__brisaShowSubtitle && window.__brisaShowSubtitle(' + JSON.stringify(translated) + ')').catch(() => {});
+      }
+      return { ok: true, translated };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+  ipcMain.handle('subtitle-state', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false };
+    try {
+      const st = await runInPage(tab.view.webContents, function () {
+        return window.__brisaSubtitleState || { hasVideo: false, hasTrack: false };
+      });
+      return { ok: true, ...st };
+    } catch { return { ok: false }; }
+  }));
+
+  // --- Lista de leitura (lote 3) ---
+  ipcMain.handle('reading-list-get', async () => ({ ok: true, items: readingList.list() }));
+  ipcMain.handle('reading-list-add', async (_e, url, title) => readingList.add(url, title));
+  ipcMain.handle('reading-list-remove', async (_e, url) => readingList.remove(url));
+  ipcMain.handle('reading-list-toggle', withCtx(async (ctx, url, title) => {
+    const r = readingList.toggle(url, title);
+    broadcastTo(ctx, 'reading-list-state', { url, saved: readingList.has(url) });
+    return r;
+  }));
+
+  // --- Notas por site (lote 4) ---
+  ipcMain.handle('notes-get', async (_e, url) => ({ ok: true, note: notesStore.get(url) }));
+  ipcMain.handle('notes-set', async (_e, url, title, text) => notesStore.set(url, title, text));
+  ipcMain.handle('notes-delete', async (_e, url) => notesStore.remove(url));
+  ipcMain.handle('notes-list', async () => ({ ok: true, items: notesStore.list() }));
+  ipcMain.handle('notes-has', async (_e, url) => ({ ok: true, has: notesStore.has(url) }));
+
+  // --- Gestos do mouse (lote 3) — vem do preload (mundo principal) ---
+  ipcMain.handle('mouse-gesture', withCtx(async (ctx, sequence) => {
+    if (!settings.mouseGestures) return { ok: false, error: 'Gestos desligados.' };
+    const seq = String(sequence || '');
+    const tab = getActiveTab(ctx);
+    if (seq === 'L') { // voltar
+      if (tab && tab.view && !tab.view.webContents.isDestroyed() && navHistory(tab.view.webContents).canGoBack()) navHistory(tab.view.webContents).goBack();
+      return { ok: true, action: 'back' };
+    }
+    if (seq === 'R') { // próxima aba
+      if (ctx.tabs.length > 1) {
+        const idx = ctx.tabs.findIndex((t) => t.id === ctx.activeTabId);
+        activateTab(ctx, ctx.tabs[(idx + 1) % ctx.tabs.length].id);
+      }
+      return { ok: true, action: 'next-tab' };
+    }
+    if (seq === 'DR' || seq === 'D') { // fechar aba
+      if (tab) closeTab(ctx, tab.id);
+      return { ok: true, action: 'close-tab' };
+    }
+    if (seq === 'U') { // recarregar
+      if (tab && tab.view && !tab.view.webContents.isDestroyed()) tab.view.webContents.reload();
+      return { ok: true, action: 'reload' };
+    }
+    return { ok: false, error: 'Gesto não reconhecido: ' + seq };
+  }));
+
+  // --- Workspaces (lote 5) ---
+  ipcMain.handle('workspaces-list', async () => ({ ok: true, ...workspaceStore.list() }));
+  ipcMain.handle('workspaces-create', async (_e, name, color) => workspaceStore.create(name, color));
+  ipcMain.handle('workspaces-rename', async (_e, id, name) => workspaceStore.rename(id, name));
+  ipcMain.handle('workspaces-delete', async (_e, id) => workspaceStore.remove(id));
+  ipcMain.handle('workspaces-switch', withCtx(async (ctx, id) => switchWorkspace(ctx, id)));
+  async function switchWorkspace(ctx, id) {
+    const list = workspaceStore.list();
+    const target = list.workspaces.find((w) => w.id === id);
+    if (!target) return { ok: false, error: 'Workspace não encontrado.' };
+    if (list.activeId === id) return { ok: true };
+    // Guarda as abas atuais no workspace de origem.
+    const current = workspaceStore.active();
+    const groupById = new Map(tabGroupStore.list().map((g) => [g.id, g]));
+    workspaceStore.saveTabs(current.id, ctx.tabs
+      .filter((t) => t.url && !isAppInternalUrl(t.url))
+      .map((t) => {
+        const g = t.groupId ? groupById.get(t.groupId) : null;
+        return { url: t.url, title: t.title, groupName: g ? g.name : null, groupColor: g ? g.color : null };
+      }));
+    // Fecha as abas atuais (sem gravar no histórico de fechadas).
+    for (const t of [...ctx.tabs]) {
+      if (t.view) {
+        if (t.wcId != null) wcToTab.delete(t.wcId);
+        try { ctx.win.contentView.removeChildView(t.view); } catch { /* ignora */ }
+        try { if (!t.view.webContents.isDestroyed()) t.view.webContents.close(); } catch { /* ignora */ }
+      }
+    }
+    ctx.tabs = [];
+    ctx.activeTabId = null;
+    workspaceStore.setActive(id);
+    // Abre as abas do workspace de destino (recriando os grupos por nome).
+    const createdGroups = new Map();
+    for (const saved of target.tabs || []) {
+      const tab = createTab(ctx, saved.url || internalUrl('newtab'), false);
+      tab.title = saved.title || tab.title;
+      if (saved.groupName) {
+        let gid = createdGroups.get(saved.groupName);
+        if (!gid) {
+          const g = tabGroupStore.create(saved.groupName, saved.groupColor || undefined);
+          gid = g.id;
+          createdGroups.set(saved.groupName, gid);
+        }
+        tabGroupStore.moveTab(tab.id, gid);
+      }
+    }
+    if (!ctx.tabs.length) createTab(ctx, internalUrl('newtab'));
+    ctx.activeTabId = ctx.tabs[0].id;
+    layoutViews(ctx);
+    sendTabsUpdate(ctx);
+    return { ok: true, workspace: target.name };
+  }
+
+  // --- Sessões salvas (lote 8) ---
+  ipcMain.handle('sessions-list', async () => ({ ok: true, items: sessionStore.list() }));
+  ipcMain.handle('sessions-save-current', withCtx(async (ctx, name) => {
+    const groupById = new Map(tabGroupStore.list().map((g) => [g.id, g]));
+    const tabs = ctx.tabs.map((t) => {
+      const g = t.groupId ? groupById.get(t.groupId) : null;
+      return { url: t.url, title: t.title, groupName: g ? g.name : null, groupColor: g ? g.color : null };
+    });
+    return sessionStore.save(name, tabs, workspaceStore.active().name);
+  }));
+  ipcMain.handle('sessions-restore', withCtx(async (ctx, id) => {
+    const session = sessionStore.get(id);
+    if (!session) return { ok: false, error: 'Sessão não encontrada.' };
+    const createdGroups = new Map();
+    for (const saved of session.tabs || []) {
+      const tab = createTab(ctx, saved.url, false);
+      if (saved.groupName) {
+        let gid = createdGroups.get(saved.groupName);
+        if (!gid) {
+          const g = tabGroupStore.create(saved.groupName, saved.groupColor || undefined);
+          gid = g.id;
+          createdGroups.set(saved.groupName, gid);
+        }
+        tabGroupStore.moveTab(tab.id, gid);
+      }
+    }
+    if (session.tabs && session.tabs.length) ctx.activeTabId = ctx.tabs[ctx.tabs.length - session.tabs.length].id;
+    layoutViews(ctx);
+    sendTabsUpdate(ctx);
+    return { ok: true, restored: (session.tabs || []).length };
+  }));
+  ipcMain.handle('sessions-delete', async (_e, id) => sessionStore.remove(id));
+
+  // --- Modo de foco / Pomodoro (lote 5) ---
+  // Normaliza o status do Pomodoro no formato que a barra, as
+  // Configurações e o smoke test esperam: {active, phase, remainingSeconds,
+  // focusMinutes, breakMinutes, cycle, state}. (O FocusTimer puro devolve
+  // {state, endsAt, remainingMs} — sem active/phase/remainingSeconds — e
+  // a barra e as Configurações liam campos inexistentes.)
+  function focusStatusOut(st) {
+    const s = st || focusTimer.status();
+    const active = s.state === 'focus' || s.state === 'break';
+    return { active, phase: s.state, state: s.state, remainingSeconds: Math.max(0, Math.ceil((s.remainingMs || 0) / 1000)), remainingMs: s.remainingMs || 0, focusMinutes: s.focusMinutes || 25, breakMinutes: s.breakMinutes || 5, cycle: s.cycle || 0 };
+  }
+  ipcMain.handle('focus-status', async () => ({ ok: true, status: focusStatusOut() }));
+  ipcMain.handle('focus-start', async () => {
+    const fm = settings.focusMode || {};
+    return { ok: true, status: focusStatusOut(focusTimer.start(fm.focusMinutes || 25, fm.breakMinutes || 5)) };
+  });
+  ipcMain.handle('focus-pause', async () => ({ ok: true, status: focusStatusOut(focusTimer.pause()) }));
+  ipcMain.handle('focus-resume', async () => ({ ok: true, status: focusStatusOut(focusTimer.resume()) }));
+  ipcMain.handle('focus-stop', async () => ({ ok: true, status: focusStatusOut(focusTimer.stop()) }));
+  ipcMain.handle('focus-blocked-add', async (_e, host) => {
+    const fm = settings.focusMode || {};
+    fm.blockedSites = [...(fm.blockedSites || []), String(host).trim().toLowerCase()].filter(Boolean);
+    settings.focusMode = fm;
+    saveJson('settings.json', settings);
+    return { ok: true, blockedSites: fm.blockedSites };
+  });
+  ipcMain.handle('focus-blocked-remove', async (_e, host) => {
+    const fm = settings.focusMode || {};
+    fm.blockedSites = (fm.blockedSites || []).filter((h) => h !== host);
+    settings.focusMode = fm;
+    saveJson('settings.json', settings);
+    return { ok: true, blockedSites: fm.blockedSites };
+  });
+
+  // --- Modo infantil (lote 6) ---
+  ipcMain.handle('kid-status', async () => ({ ok: true, ...kidMode.status() }));
+  ipcMain.handle('kid-set-pin', async (_e, pin) => kidMode.setPin(pin));
+  ipcMain.handle('kid-set-enabled', async (_e, enabled, pin) => {
+    const r = kidMode.setEnabled(enabled, pin);
+    if (r.ok) settings.kidModePin = enabled ? true : null;
+    saveJson('settings.json', settings);
+    return r;
+  });
+  ipcMain.handle('kid-check-pin', async (_e, pin) => kidMode.checkPin(pin));
+  ipcMain.handle('kid-set-sites', async (_e, sites) => kidMode.setAllowedSites(sites));
+
+  // --- Atalhos de teclado personalizáveis (lote 4) ---
+  ipcMain.handle('keyshortcuts-get', async () => ({
+    ok: true,
+    defaults: shortcutsCfg.DEFAULT_SHORTCUTS,
+    custom: settings.customShortcuts || {},
+    effective: shortcutsCfg.effectiveShortcuts(settings.customShortcuts || {}),
+    conflicts: shortcutsCfg.findConflicts(settings.customShortcuts || {}),
+  }));
+  ipcMain.handle('keyshortcuts-set', async (_e, actionId, combo) => {
+    const norm = shortcutsCfg.normalizeCombo(combo);
+    if (!norm) return { ok: false, error: 'Combinação inválida.' };
+    settings.customShortcuts = { ...(settings.customShortcuts || {}), [actionId]: norm };
+    const conflicts = shortcutsCfg.findConflicts(settings.customShortcuts);
+    saveJson('settings.json', settings);
+    broadcast('settings-changed', { settings });
+    return { ok: true, conflicts };
+  });
+  ipcMain.handle('keyshortcuts-reset', async () => {
+    settings.customShortcuts = {};
+    saveJson('settings.json', settings);
+    broadcast('settings-changed', { settings });
+    return { ok: true };
+  });
+  ipcMain.handle('tab-reopen', withCtx(async (ctx) => {
+    const last = closedTabsStack.pop();
+    if (!last) return { ok: false, error: 'Nenhuma aba fechada recentemente.' };
+    createTab(ctx, last.url);
+    return { ok: true, url: last.url };
+  }));
+
+  // --- Gerador de senha forte (lote 4) ---
+  ipcMain.handle('password-generate', async (_e, options) => ({ ok: true, ...generatePassword(options || {}) }));
+  ipcMain.handle('passwords-save-generated', async (event, { origin, username, password }) => {
+    if (!username || !password) return { ok: false, error: 'Dados incompletos.' };
+    // A origem vem do webContents que pediu (não do argumento) — uma
+    // página não pode gravar login para outro site.
+    let realOrigin = origin;
+    try {
+      const senderUrl = event.sender.getURL ? event.sender.getURL() : '';
+      if (senderUrl) realOrigin = new URL(senderUrl).origin;
+    } catch { /* mantém o argumento */ }
+    if (!realOrigin) return { ok: false, error: 'Origem desconhecida.' };
+    return passwordStore.upsert({ origin: realOrigin, username, password, source: 'brisa-generator' });
+  });
+
+  // --- Dicionário (lote 6) ---
+  ipcMain.handle('dictionary-lookup', async (_e, word) => dictionary.lookup(word));
+
+  // --- Prévia de segurança do link + link encurtado (lotes 8 e 9) ---
+  function getSiteSecurity(url) {
+    try {
+      const u = new URL(url);
+      const host = u.hostname.toLowerCase();
+      const https = u.protocol === 'https:';
+      const malicious = isMaliciousHost(host);
+      if (malicious) return { verdict: 'perigoso', label: 'Perigoso — site na lista de phishing/malware do Brisa.', https };
+      if (!https) return { verdict: 'atencao', label: 'Atenção — conexão sem HTTPS; não digite senhas aqui.', https };
+      return { verdict: 'seguro', label: 'Conexão HTTPS válida e fora da lista de sites perigosos do Brisa.', https };
+    } catch {
+      return { verdict: 'sem-info', label: 'Sem informações sobre este destino.', https: false };
+    }
+  }
+  ipcMain.handle('link-safety', async (_e, url) => {
+    const cached = linkSafetyCache.get(url);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) return { ok: true, ...cached.result };
+    let finalUrl = url;
+    let resolved = null;
+    let security = getSiteSecurity(url);
+    if (linkSafety.isShortener(url)) {
+      resolved = await linkSafety.resolveShortUrl(url);
+      if (resolved.ok) {
+        finalUrl = resolved.finalUrl;
+        security = getSiteSecurity(finalUrl);
+      } else {
+        security = { verdict: 'sem-info', label: 'Destino não verificado — o encurtador não revelou para onde vai.', https: false };
+      }
+    }
+    const result = { url, finalUrl, isShortener: linkSafety.isShortener(url), resolved, security };
+    linkSafetyCache.set(url, { result, at: Date.now() });
+    return { ok: true, ...result };
+  });
+
+  // --- Calculadora e conversor na barra de endereço (lote 5) ---
+  ipcMain.handle('omnibox-suggest', async (_e, text) => {
+    const t = String(text || '').trim();
+    if (omnibox.looksLikeMath(t)) {
+      try {
+        const value = omnibox.evalMath(t);
+        return { ok: true, kind: 'math', input: t, result: omnibox.formatNumber(value), value };
+      } catch (err) {
+        return { ok: true, kind: 'math-error', input: t, error: String(err.message || err) };
+      }
+    }
+    const conv = omnibox.parseConversion(t);
+    if (conv && conv.kind === 'unit') {
+      const value = omnibox.convertUnit(conv);
+      return { ok: true, kind: 'unit', input: t, result: omnibox.formatNumber(value) + ' ' + conv.to, value };
+    }
+    if (conv && conv.kind === 'currency') {
+      const rates = await getBcbRates();
+      const value = omnibox.convertCurrency(conv, rates);
+      if (value == null) {
+        return { ok: true, kind: 'currency-unavailable', input: t, error: 'Cotação do Banco Central indisponível agora. Conversões suportadas: dólar/euro ↔ real.' };
+      }
+      return { ok: true, kind: 'currency', input: t, result: omnibox.formatNumber(value) + ' ' + conv.to.name, value, rate: rates[conv.from.code] || rates.USD };
+    }
+    if (conv && conv.kind === 'unsupported') {
+      return { ok: true, kind: 'unsupported', input: t, error: conv.reason };
+    }
+    return { ok: true, kind: 'none' };
+  });
+  ipcMain.handle('currency-rate', async () => ({ ok: true, rates: await getBcbRates() }));
+
+  // --- Modo lite (lote 4) ---
+  ipcMain.handle('lite-stats', async () => ({ ok: true, stats: liteMode.getStats() }));
+  ipcMain.handle('lite-reset', async () => { liteMode.reset(); return { ok: true }; });
+
+  // --- Bloqueador de mineração (lote 6) ---
+  ipcMain.handle('miner-status', async () => ({
+    ok: true,
+    enabled: settings.minerBlocker !== false,
+    blockedHosts: 0,
+    alertedTabs: [...minerAlertedTabs],
+    test: { 'coinhive.com': isMinerUrl('https://coinhive.com/lib/coinhive.min.js') },
+  }));
+
+  // --- Tela dividida (lote 7) ---
+  ipcMain.handle('split-toggle', withCtx(async (ctx, otherTabId) => toggleSplit(ctx, otherTabId)));
+  ipcMain.handle('split-close', withCtx(async (ctx) => {
+    splitState.delete(ctx.win.webContents.id);
+    layoutViews(ctx);
+    sendTabsUpdate(ctx);
+    return { ok: true };
+  }));
+  ipcMain.handle('split-set-ratio', withCtx(async (ctx, ratio) => {
+    const split = splitState.get(ctx.win.webContents.id);
+    if (!split) return { ok: false };
+    split.ratio = Math.max(0.2, Math.min(0.8, ratio || 0.5));
+    layoutViews(ctx);
+    return { ok: true };
+  }));
+  function toggleSplit(ctx, otherTabId) {
+    const wcId = ctx.win.webContents.id;
+    const current = splitState.get(wcId);
+    if (current) {
+      splitState.delete(wcId);
+      layoutViews(ctx);
+      sendTabsUpdate(ctx);
+      return { ok: true, split: false };
+    }
+    const active = getActiveTab(ctx);
+    if (!active) return { ok: false, error: 'Sem aba ativa.' };
+    let other = ctx.tabs.find((t) => t.id === otherTabId && t.id !== active.id);
+    if (!other) other = ctx.tabs.find((t) => t.id !== active.id);
+    if (!other) {
+      other = createTab(ctx, internalUrl('newtab'), false);
+    }
+    splitState.set(wcId, { leftId: active.id, rightId: other.id, ratio: 0.5 });
+    layoutViews(ctx);
+    sendTabsUpdate(ctx);
+    return { ok: true, split: true, leftId: active.id, rightId: other.id };
+  }
+
+  // --- Botão de pânico (lote 7) ---
+  ipcMain.handle('panic-toggle', withCtx(async (ctx) => togglePanic(ctx)));
+  function togglePanic(ctx) {
+    const wcId = ctx.win.webContents.id;
+    const current = panicState.get(wcId);
+    if (current && current.active) {
+      panicState.delete(wcId);
+      layoutViews(ctx);
+      sendTabsUpdate(ctx);
+      if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send('panic-state', { active: false });
+      return { ok: true, active: false };
+    }
+    const keep = createTab(ctx, internalUrl('newtab'), true);
+    panicState.set(wcId, { active: true, keepTabId: keep.id });
+    layoutViews(ctx);
+    sendTabsUpdate(ctx);
+    if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send('panic-state', { active: true });
+    return { ok: true, active: true };
+  }
+
+  // --- Impressão limpa e salvar como PDF (lotes 7 e 10) ---
+  async function printClean(ctx) {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
+    try {
+      const extracted = await runInPage(tab.view.webContents, function () {
+        try {
+          const article = document.querySelector('article') || document.querySelector('main') || document.body;
+          return { title: document.title || '', html: article ? article.innerHTML : '' };
+        } catch (e) { return { title: '', html: '' }; }
+      });
+      if (!extracted || !extracted.html || extracted.html.length < 200) {
+        // Extração falhou: imprime a página normal e avisa.
+        tab.view.webContents.print();
+        return { ok: true, clean: false, note: 'Não foi possível extrair só o conteúdo — imprimindo a página normal.' };
+      }
+      const cleanHtml = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>'
+        + String(extracted.title).replace(/</g, '&lt;')
+        + '</title><style>body{font-family:Georgia,serif;max-width:680px;margin:40px auto;padding:0 24px;line-height:1.8;color:#111}h1{font-size:26px}img{max-width:100%}a{color:#111}</style></head><body><h1>'
+        + String(extracted.title).replace(/</g, '&lt;') + '</h1>' + extracted.html + '</body></html>';
+      const tmpPath = path.join(os.tmpdir(), 'brisa-print-' + Date.now().toString(36) + '.html');
+      fs.writeFileSync(tmpPath, cleanHtml, 'utf8');
+      const printTab = createTab(ctx, 'file://' + tmpPath);
+      setTimeout(() => {
+        try { if (printTab.view && !printTab.view.webContents.isDestroyed()) printTab.view.webContents.print(); } catch { /* ignora */ }
+      }, 1500);
+      return { ok: true, clean: true };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }
+  ipcMain.handle('print-clean', withCtx(async (ctx) => printClean(ctx)));
+  ipcMain.handle('print-pdf', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
+    try {
+      const data = await tab.view.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
+      const savePath = path.join(app.getPath('downloads'), 'Brisa-pagina-' + Date.now().toString(36) + '.pdf');
+      fs.writeFileSync(savePath, data);
+      return { ok: true, savePath };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }));
+
+  // --- Busca na página melhorada (lote 10) — findInPage ---
+  ipcMain.handle('find-start', withCtx(async (ctx, text) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false };
+    if (!text) { tab.view.webContents.stopFindInPage('clearSelection'); return { ok: true, cleared: true }; }
+    tab.view.webContents.findInPage(String(text), { forward: true, findNext: false });
+    return { ok: true };
+  }));
+  ipcMain.handle('find-next', withCtx(async (ctx, text) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false };
+    tab.view.webContents.findInPage(String(text || ''), { forward: true, findNext: true });
+    return { ok: true };
+  }));
+  ipcMain.handle('find-prev', withCtx(async (ctx, text) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false };
+    tab.view.webContents.findInPage(String(text || ''), { forward: false, findNext: true });
+    return { ok: true };
+  }));
+  ipcMain.handle('find-stop', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false };
+    tab.view.webContents.stopFindInPage('clearSelection');
+    return { ok: true };
+  }));
+
+  // --- Volume por aba (lote 8) ---
+  // Limite honesto da API do Electron: não há volume por aba nativo —
+  // existe só mudo (setAudioMuted). O volume por aba é aplicado nos
+  // elementos de mídia da página (video/audio.volume) via injeção; o mudo
+  // usa a API nativa (vale até para áudio fora de <video>/<audio>).
+  ipcMain.handle('tab-mute', withCtx(async (ctx, tabId, muted) => {
+    const tab = ctx.tabs.find((t) => t.id === tabId);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false };
+    tab.muted = !!muted;
+    tab.view.webContents.setAudioMuted(!!muted);
+    sendTabsUpdate(ctx);
+    return { ok: true, muted: !!muted };
+  }));
+  ipcMain.handle('tab-volume', withCtx(async (ctx, tabId, volume) => {
+    const tab = ctx.tabs.find((t) => t.id === tabId);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false };
+    const v = Math.max(0, Math.min(1, Number(volume) || 0));
+    tab.volume = v;
+    try {
+      await runInPage(tab.view.webContents, function (vol) {
+        try {
+          document.querySelectorAll('video, audio').forEach((m) => { m.volume = vol; });
+          window.__brisaTabVolume = vol;
+          if (!window.__brisaVolumeObserver) {
+            window.__brisaVolumeObserver = new MutationObserver(() => {
+              document.querySelectorAll('video, audio').forEach((m) => { m.volume = window.__brisaTabVolume; });
+            });
+            window.__brisaVolumeObserver.observe(document.documentElement || document.body, { childList: true, subtree: true });
+          }
+        } catch (e) {}
+      }, v);
+      tab.view.webContents.setAudioMuted(v === 0);
+      tab.muted = v === 0;
+      sendTabsUpdate(ctx);
+      return { ok: true, volume: v };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }));
+
+  // --- Downloads: pausa, retomada e velocidade (lote 6) ---
+  // O DownloadItem do Electron já retoma com Range quando o servidor
+  // aceita; quando não aceita, recomeça do zero (o estado 'interrupted'
+  // com resume() cobre os dois casos — a UI diz qual aconteceu).
+  ipcMain.handle('download-pause', async (_e, id) => {
+    const rec = downloads.get(id);
+    if (!rec || !rec._item) return { ok: false, error: 'Download não encontrado.' };
+    try {
+      rec._item.pause();
+      rec.state = 'paused';
+      broadcast('download-updated', publicDownload(rec));
+      return { ok: true, state: 'paused' };
+    } catch (err) { return { ok: false, error: String(err.message || err) }; }
+  });
+  ipcMain.handle('download-resume', async (_e, id) => {
+    const rec = downloads.get(id);
+    if (!rec || !rec._item) return { ok: false, error: 'Download não encontrado.' };
+    try {
+      if (rec._item.isPaused()) rec._item.resume();
+      else if (rec._item.canResume()) rec._item.resume();
+      else return { ok: false, error: 'Este servidor não aceita retomada — o download recomeçaria do zero.' };
+      rec.state = 'progressing';
+      broadcast('download-updated', publicDownload(rec));
+      return { ok: true, state: 'progressing' };
+    } catch (err) { return { ok: false, error: String(err.message || err) }; }
+  });
+  ipcMain.handle('download-cancel', async (_e, id) => {
+    const rec = downloads.get(id);
+    if (!rec || !rec._item) return { ok: false, error: 'Download não encontrado.' };
+    try { rec._item.cancel(); rec.state = 'cancelled'; broadcast('download-updated', publicDownload(rec)); return { ok: true }; }
+    catch (err) { return { ok: false, error: String(err.message || err) }; }
+  });
+  function publicDownload(rec) {
+    return {
+      id: rec.id, fileName: rec.fileName, savePath: rec.savePath, url: rec.url,
+      totalBytes: rec.totalBytes, receivedBytes: rec.receivedBytes, state: rec.state,
+      speedBytesPerSec: rec.speedBytesPerSec || 0, startedAt: rec.startedAt,
+    };
+  }
+
+  // --- Cookies por site (lote 10) ---
+  ipcMain.handle('cookies-list', async (event) => {
+    try {
+      const ses = event.sender.session || session.defaultSession;
+      const all = await ses.cookies.get({});
+      const byDomain = new Map();
+      for (const c of all) {
+        const domain = c.domain || '(sem domínio)';
+        if (!byDomain.has(domain)) byDomain.set(domain, []);
+        byDomain.get(domain).push({ name: c.name, expirationDate: c.expirationDate || null, secure: !!c.secure });
+      }
+      const sites = [...byDomain.entries()].map(([domain, cookies]) => ({ domain, cookies }))
+        .sort((a, b) => b.cookies.length - a.cookies.length);
+      return { ok: true, sites, total: all.length };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+  ipcMain.handle('cookies-delete-site', async (event, domain) => {
+    try {
+      const ses = event.sender.session || session.defaultSession;
+      const all = await ses.cookies.get({ domain });
+      for (const c of all) {
+        const url = (c.secure ? 'https://' : 'http://') + c.domain.replace(/^\./, '') + (c.path || '/');
+        await ses.cookies.remove(url, c.name).catch(() => {});
+      }
+      return { ok: true, removed: all.length };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+  ipcMain.handle('cookies-delete-all', async (event) => {
+    try {
+      const ses = event.sender.session || session.defaultSession;
+      await ses.clearStorageData({ storages: ['cookies'] });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+
+  // --- Preenchimento de endereço (lote 9) — SÓ endereço, nada de cartão ---
+  ipcMain.handle('address-get', async () => ({ ok: true, address: addressStore.get(), hasAny: addressStore.hasAny() }));
+  ipcMain.handle('address-set', async (_e, patch) => addressStore.set(patch || {}));
+  ipcMain.handle('address-clear', async () => addressStore.clear());
+
+  // --- Estatísticas da nova aba (lote 9) ---
+  ipcMain.handle('stats-get', async () => ({ ok: true, stats: statsStore.summary() }));
+  ipcMain.handle('stats-reset', async () => statsStore.reset());
+
+  // --- Calendário e lembretes (lotes 8 e 9) ---
+  ipcMain.handle('planner-appointments', async () => ({ ok: true, items: plannerStore.upcomingAppointments(10) }));
+  ipcMain.handle('planner-appointments-today', async (_e, dateStr) => {
+    const d = dateStr || new Date().toISOString().slice(0, 10);
+    return { ok: true, date: d, items: plannerStore.appointmentsFor(d) };
+  });
+  ipcMain.handle('planner-appointment-add', async (_e, data) => plannerStore.addAppointment(data || {}));
+  ipcMain.handle('planner-appointment-remove', async (_e, id) => plannerStore.removeAppointment(id));
+  ipcMain.handle('planner-reminders', async () => ({ ok: true, items: plannerStore.pendingReminders() }));
+  ipcMain.handle('planner-reminder-add', async (_e, data) => plannerStore.addReminder(data || {}));
+  ipcMain.handle('planner-reminder-complete', async (_e, id) => plannerStore.completeReminder(id));
+  ipcMain.handle('planner-reminder-snooze', async (_e, id, minutes) => plannerStore.snoozeReminder(id, minutes));
+  ipcMain.handle('planner-reminder-remove', async (_e, id) => plannerStore.removeReminder(id));
+
+  // --- Feeds RSS na nova aba (lote 9) ---
+  const rssCache = new Map(); // url -> { at, items, error }
+  async function fetchRssFeed(url) {
+    const cached = rssCache.get(url);
+    if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached;
+    let result;
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': 'Brisa RSS', Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' }, signal: AbortSignal.timeout(10000) });
+      if (!res.ok) throw new Error('O feed respondeu ' + res.status + '.');
+      const text = await res.text();
+      const items = [];
+      const entryRe = /<(?:item|entry)>([\s\S]*?)<\/(?:item|entry)>/gi;
+      let m;
+      while ((m = entryRe.exec(text)) && items.length < 8) {
+        const body = m[1];
+        const tag = (name) => {
+          const mm = new RegExp('<' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + name + '>', 'i').exec(body);
+          if (!mm) return '';
+          return mm[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').trim();
+        };
+        const linkTag = /<link(?:\s[^>]*)?>([\s\S]*?)<\/link>/i.exec(body);
+        let link = linkTag ? linkTag[1].trim() : '';
+        const hrefMatch = /<link[^>]*href="([^"]+)"/i.exec(body);
+        if (hrefMatch) link = hrefMatch[1];
+        const title = tag('title');
+        if (title) items.push({ title, link, date: tag('pubDate') || tag('published') || tag('updated') || '' });
+      }
+      if (!items.length) throw new Error('O feed não trouxe nenhum item.');
+      result = { ok: true, items };
+    } catch (err) {
+      result = { ok: false, error: String(err.message || err), items: [] };
+    }
+    result.at = Date.now();
+    rssCache.set(url, result);
+    return result;
+  }
+  ipcMain.handle('rss-feeds-get', async () => ({ ok: true, feeds: settings.newsFeeds || [] }));
+  ipcMain.handle('rss-feeds-add', async (_e, url) => {
+    const clean = String(url || '').trim();
+    if (!/^https?:\/\//.test(clean)) return { ok: false, error: 'Informe a URL do feed (começando com https://).' };
+    settings.newsFeeds = settings.newsFeeds || [];
+    if (settings.newsFeeds.some((f) => f.url === clean)) return { ok: false, error: 'Este feed já está na lista.' };
+    const probe = await fetchRssFeed(clean);
+    if (!probe.ok) return { ok: false, error: 'Não foi possível ler este feed: ' + probe.error };
+    settings.newsFeeds.push({ url: clean, title: probe.items[0] ? clean : clean });
+    saveJson('settings.json', settings);
+    return { ok: true, feeds: settings.newsFeeds };
+  });
+  ipcMain.handle('rss-feeds-remove', async (_e, url) => {
+    settings.newsFeeds = (settings.newsFeeds || []).filter((f) => f.url !== url);
+    saveJson('settings.json', settings);
+    return { ok: true, feeds: settings.newsFeeds };
+  });
+  ipcMain.handle('rss-fetch', async (_e, url) => fetchRssFeed(url));
+
+  // --- Dólar (lote 2) ---
+  ipcMain.handle('dollar-get', async () => {
+    const rates = await getBcbRates();
+    if (!rates.USD) return { ok: false, error: 'Cotação do Banco Central indisponível agora.' };
+    return { ok: true, usd: rates.USD, eur: rates.EUR || null, cached: !!rates.cached };
+  });
+
+  // --- Backup automático na nuvem (lote 8) ---
+  ipcMain.handle('backup-auto-status', async () => ({
+    ok: true,
+    enabled: !!settings.autoBackupDaily,
+    lastAutoBackupAt: settings.lastAutoBackupAt || null,
+    driveSignedIn: googleSync.getStatus().signedIn,
+  }));
+  ipcMain.handle('backup-auto-toggle', async (_e, enabled) => {
+    settings.autoBackupDaily = !!enabled;
+    saveJson('settings.json', settings);
+    return { ok: true, enabled: !!enabled };
+  });
+  async function runAutoBackup(reason) {
+    if (!settings.autoBackupDaily) return { ok: false, reason: 'desligado' };
+    if (!googleSync.getStatus().signedIn) return { ok: false, reason: 'drive-not-signed-in' };
+    try {
+      await googleSync.uploadBackup(historyStore.items, bookmarks.items);
+      settings.lastAutoBackupAt = new Date().toISOString();
+      saveJson('settings.json', settings);
+      console.log('[brisa] backup automático no Drive (' + reason + ')');
+      return { ok: true, at: settings.lastAutoBackupAt };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }
+
+  // --- Abas fechadas recentemente / continuar de onde parou (lote 10) ---
+  ipcMain.handle('closed-tabs-get', async () => ({ ok: true, items: [...closedTabsStack].reverse() }));
+  ipcMain.handle('closed-tabs-reopen', withCtx(async (ctx, url) => {
+    closedTabsStack = closedTabsStack.filter((t) => t.url !== url);
+    createTab(ctx, url);
+    return { ok: true };
+  }));
+  ipcMain.handle('closed-tabs-reopen-all', withCtx(async (ctx) => {
+    const items = [...closedTabsStack].reverse();
+    closedTabsStack = [];
+    for (const t of items) createTab(ctx, t.url, false);
+    if (items.length) ctx.activeTabId = ctx.tabs[ctx.tabs.length - items.length].id;
+    layoutViews(ctx);
+    sendTabsUpdate(ctx);
+    return { ok: true, reopened: items.length };
+  }));
+
+  // --- Extensões recomendadas e em alta (lotes 8 e 10) ---
+  ipcMain.handle('extensions-recommended', async () => ({ ok: true, items: getRecommendedExtensions() }));
+  function getRecommendedExtensions() {
+    // Regras simples e transparentes, calculadas NO APARELHO a partir do
+    // histórico local — nada é enviado para lugar nenhum.
+    const hostCounts = new Map();
+    for (const h of historyStore.items || []) {
+      try {
+        const host = new URL(h.url).hostname.replace(/^www\./, '');
+        hostCounts.set(host, (hostCounts.get(host) || 0) + (h.visits || 1));
+      } catch { /* ignora */ }
+    }
+    const top = (host) => (hostCounts.get(host) || 0);
+    const recs = [];
+    const installedIds = new Set(extensionStore.items.map((e) => e.id));
+    const push = (id, reason) => {
+      const item = EXTENSION_CATALOG.find((c) => c.id === id);
+      if (item && !installedIds.has(id)) recs.push({ ...item, reason });
+    };
+    if (top('youtube.com') >= 5) push('mnjggcdmjocbbbhaepdhchncahnbgone', 'porque você visita muito o YouTube');
+    if (top('youtube.com') >= 5) push('gebbhagfogifgggkldgodflihgfeippi', 'porque você visita muito o YouTube');
+    if (top('shopee.com.br') + top('mercadolivre.com.br') + top('amazon.com.br') >= 3) {
+      // O comparador de preços é recurso do Brisa; a recomendação aponta a loja.
+      push('cjpalhdlnbpafiamejdnhcphjbkeiagm', 'porque você visita lojas (Shopee/Mercado Livre/Amazon) — e o Brisa já compara preços para você');
+    }
+    if (settings.adblock === false && (top('g1.globo.com') + top('uol.com.br') + top('terra.com.br')) >= 3) {
+      push('cjpalhdlnbpafiamejdnhcphjbkeiagm', 'porque você lê muitas notícias e o bloqueador está desligado');
+    }
+    return recs.slice(0, 4);
+  }
+  // Popularidade conhecida da Chrome Web Store (números públicos da loja,
+  // conferidos em 2026-12-05; a ordem pode mudar e a UI diz a fonte).
+  // Sem conexão com a loja, a seção mostra "popularidade indisponível".
+  const EXTENSION_POPULARITY = {
+    cjpalhdlnbpafiamejdnhcphjbkeiagm: { users: 10000000, label: '10 mi+ usuários (Chrome Web Store)' },
+    nngceckbapebfimnlniiiahkandclblbl: { users: 10000000, label: '10 mi+ usuários (Chrome Web Store)' },
+    eimadpbcbfnmbkopoojfekhnkhdbieeh: { users: 5000000, label: '5 mi+ usuários (Chrome Web Store)' },
+    mnjggcdmjocbbbhaepdhchncahnbgone: { users: 5000000, label: '5 mi+ usuários (Chrome Web Store)' },
+    gebbhagfogifgggkldgodflihgfeippi: { users: 3000000, label: '3 mi+ usuários (Chrome Web Store)' },
+    nffaoalbilbmmfgbnbgppjihopabppdk: { users: 2000000, label: '2 mi+ usuários (Chrome Web Store)' },
+  };
+  ipcMain.handle('extensions-trending', async () => ({
+    ok: true,
+    source: 'Números públicos da Chrome Web Store (conferidos em 2026-12-05; a ordem pode ter mudado).',
+    items: [...EXTENSION_CATALOG]
+      .map((c) => ({ ...c, popularity: EXTENSION_POPULARITY[c.id] || null }))
+      .sort((a, b) => (b.popularity ? b.popularity.users : 0) - (a.popularity ? a.popularity.users : 0)),
+  }));
+
+  // --- Leitor de PDF com anotações (lote 5) — pdf.js local ---
+  ipcMain.handle('pdf-get-bytes', async (_e, filePath) => {
+    try {
+      const clean = String(filePath || '');
+      if (!clean || !fs.existsSync(clean)) return { ok: false, error: 'Arquivo não encontrado.' };
+      const buf = fs.readFileSync(clean);
+      if (buf.length > 100 * 1024 * 1024) return { ok: false, error: 'PDF muito grande (limite de 100 MB).' };
+      return { ok: true, base64: buf.toString('base64') };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+  ipcMain.handle('pdf-annotations-get', async (_e, docId) => ({
+    ok: true, annotations: pdfAnnotations.get(docId) || [],
+  }));
+  ipcMain.handle('pdf-annotations-save', async (_e, docId, annotations) => {
+    pdfAnnotations.set(docId, Array.isArray(annotations) ? annotations : []);
+    const obj = {};
+    for (const [k, v] of pdfAnnotations) obj[k] = v;
+    saveJson('pdf-annotations.json', { items: obj }, profileDir);
+    return { ok: true };
+  });
+  ipcMain.handle('pdf-save-copy', async (_e, source) => {
+    try {
+      if (!source || !fs.existsSync(source)) return { ok: false, error: 'Arquivo original não encontrado.' };
+      const savePath = path.join(app.getPath('downloads'), path.basename(source));
+      fs.copyFileSync(source, savePath);
+      return { ok: true, savePath };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+
+  // --- Captura com recorte e anotação (lote 3) ---
+  async function startRegionCapture(ctx) {
+    const tab = getActiveTab(ctx);
+    if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
+    try {
+      const rect = await runInPage(tab.view.webContents, function () {
+        return new Promise((resolve) => {
+          try {
+            const ov = document.createElement('div');
+            ov.id = 'brisa-capture-overlay';
+            ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.35);cursor:crosshair';
+            const sel = document.createElement('div');
+            sel.style.cssText = 'position:absolute;border:2px dashed #7c5cff;background:rgba(124,92,255,.15);display:none';
+            ov.appendChild(sel);
+            document.body.appendChild(ov);
+            let start = null;
+            ov.addEventListener('mousedown', (e) => { start = { x: e.clientX, y: e.clientY }; sel.style.display = 'block'; });
+            ov.addEventListener('mousemove', (e) => {
+              if (!start) return;
+              const x = Math.min(start.x, e.clientX), y = Math.min(start.y, e.clientY);
+              sel.style.left = x + 'px'; sel.style.top = y + 'px';
+              sel.style.width = Math.abs(e.clientX - start.x) + 'px';
+              sel.style.height = Math.abs(e.clientY - start.y) + 'px';
+            });
+            ov.addEventListener('mouseup', (e) => {
+              if (!start) return;
+              const r = { x: Math.min(start.x, e.clientX), y: Math.min(start.y, e.clientY), width: Math.abs(e.clientX - start.x), height: Math.abs(e.clientY - start.y) };
+              ov.remove();
+              resolve(r.width > 10 && r.height > 10 ? r : null);
+            });
+            ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { ov.remove(); resolve(null); } });
+            ov.tabIndex = 0; ov.focus();
+            setTimeout(() => { if (document.body.contains(ov)) { ov.remove(); resolve(null); } }, 60000);
+          } catch (err) { resolve(null); }
+        });
+      });
+      if (!rect) return { ok: false, error: 'cancelado' };
+      const shot = await tab.view.webContents.capturePage();
+      const img = shot.crop({ x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) });
+      const id = 'shot-' + Date.now().toString(36);
+      pendingScreenshots.set(id, img.toDataURL());
+      createTab(ctx, internalUrl('screenshot') + '#' + id);
+      return { ok: true, id };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }
+  ipcMain.handle('capture-region-start', withCtx(async (ctx) => startRegionCapture(ctx)));
+  ipcMain.handle('screenshot-get', async (_e, id) => {
+    const dataUrl = pendingScreenshots.get(id);
+    return dataUrl ? { ok: true, dataUrl } : { ok: false, error: 'Captura expirada.' };
+  });
+  ipcMain.handle('screenshot-save', async (_e, dataUrl) => {
+    try {
+      const base64 = String(dataUrl || '').split(',')[1] || '';
+      const buf = Buffer.from(base64, 'base64');
+      const savePath = path.join(app.getPath('downloads'), 'Brisa-captura-' + Date.now().toString(36) + '.png');
+      fs.writeFileSync(savePath, buf);
+      return { ok: true, savePath };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+  ipcMain.handle('screenshot-copy', async (_e, dataUrl) => {
+    try {
+      const { nativeImage, clipboard } = require('electron');
+      const img = nativeImage.createFromDataURL(String(dataUrl || ''));
+      if (img.isEmpty()) return { ok: false, error: 'Imagem vazia.' };
+      clipboard.writeImage(img);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+
+  // --- Compartilhar rápido (lote 6) — WhatsApp / copiar link ---
+  ipcMain.handle('share-whatsapp', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    const url = tab && tab.url ? tab.url : '';
+    if (!url) return { ok: false, error: 'Sem página para compartilhar.' };
+    createTab(ctx, 'https://wa.me/?text=' + encodeURIComponent((tab.title ? tab.title + ' — ' : '') + url));
+    return { ok: true };
+  }));
+  ipcMain.handle('share-copy-link', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    const url = tab && tab.url ? tab.url : '';
+    if (!url) return { ok: false, error: 'Sem página para compartilhar.' };
+    try { require('electron').clipboard.writeText(url); return { ok: true }; }
+    catch (err) { return { ok: false, error: String(err.message || err) }; }
+  }));
+
+  // --- Selo de segurança do site (lote 7) ---
+  ipcMain.handle('site-security', withCtx(async (ctx) => {
+    const tab = getActiveTab(ctx);
+    const url = tab && tab.url ? tab.url : '';
+    if (!url) return { ok: false };
+    return { ok: true, url, ...getSiteSecurity(url) };
+  }));
+
+  // --- Busca no histórico pelo conteúdo (lote 7) ---
+  ipcMain.handle('history-search', async (_e, query) => {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return { ok: true, items: historyStore.items.slice(0, 100) };
+    const items = historyStore.items.filter((h) => {
+      const hay = ((h.title || '') + ' ' + h.url + ' ' + (h.snippet || '')).toLowerCase();
+      return hay.includes(q);
+    });
+    return { ok: true, items: items.slice(0, 100) };
+  });
+
+  // --- Limpar tudo com um clique (lote 10) ---
+  ipcMain.handle('clear-all-data', withCtx(async (ctx) => {
+    try {
+      const before = { history: historyStore.items.length };
+      await ctx.session.clearStorageData({ storages: ['cookies', 'localstorage', 'cachestorage', 'indexdb', 'serviceworkers'] });
+      await ctx.session.clearCache();
+      await ctx.session.clearAuthCache();
+      historyStore.items = [];
+      saveJson('history.json', historyStore);
+      return { ok: true, cleared: { historyItems: before.history, cookies: 'todos', cache: 'todo', storage: 'localstorage, indexeddb, service workers' } };
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  }));
+
+  // --- Tema automático (lote 3) e timers gerais da v1.0.6 ---
+  function applyAutoTheme() {
+    const id = autoTheme.autoThemeNow(settings);
+    if (!id) return null;
+    const target = id === 'claro' ? 'claro' : 'escuro';
+    if (themeStore.currentThemeId !== target) {
+      themeStore.currentThemeId = target;
+      saveThemeStore();
+      broadcast('theme-changed', { theme: currentTheme() });
+    }
+    return target;
+  }
+  function startBrisa106Timers() {
+    // A cada minuto: tema automático, lembretes, tempo de navegação.
+    setInterval(() => {
+      try { applyAutoTheme(); } catch { /* ignora */ }
+      try {
+        const due = plannerStore.dueReminders();
+        for (const r of due) {
+          plannerStore.markNotified(r.id);
+          try {
+            const { Notification } = require('electron');
+            if (Notification.isSupported()) {
+              new Notification({ title: 'Brisa — Lembrete', body: r.text }).show();
+            }
+          } catch { /* sem notificação */ }
+          for (const ctx of windows.values()) broadcastTo(ctx, 'reminder-due', { reminder: r });
+        }
+      } catch { /* ignora */ }
+      try { if (statsStore) statsStore.recordBrowsing(60); } catch { /* ignora */ }
+    }, 60 * 1000);
+    // A cada 15 s: alerta de CPU por aba (mineração) + transição do foco.
+    setInterval(() => {
+      try {
+        const t = focusTimer.tick();
+        if (t) {
+          for (const ctx of windows.values()) broadcastTo(ctx, 'focus-transition', t);
+          if (t.transition === 'focus-done') {
+            try {
+              const { Notification } = require('electron');
+              if (Notification.isSupported()) new Notification({ title: 'Brisa — Foco', body: 'Tempo de foco terminado! Hora da pausa de ' + focusTimer.status().breakMinutes + ' min.' }).show();
+            } catch { /* sem notificação */ }
+          }
+        }
+      } catch { /* ignora */ }
+      try {
+        const metrics = app.getAppMetrics();
+        const byPid = new Map(metrics.map((m) => [m.pid, m]));
+        for (const ctx of windows.values()) {
+          for (const tab of ctx.tabs) {
+            if (!tab.view || tab.view.webContents.isDestroyed()) continue;
+            let pid = null;
+            try { pid = tab.view.webContents.getOSProcessId(); } catch { /* ignora */ }
+            const m = pid != null ? byPid.get(pid) : null;
+            if (!m) continue;
+            const cpu = (m.cpu && m.cpu.percentCPUUsage) || 0;
+            const samples = cpuSamples.get(tab.id) || [];
+            samples.push({ cpu, audible: !!tab.audible, at: Date.now() });
+            if (samples.length > 10) samples.shift();
+            cpuSamples.set(tab.id, samples);
+            if (settings.minerBlocker !== false && !minerAlertedTabs.has(tab.id) && cpuAlertCheck(samples)) {
+              minerAlertedTabs.add(tab.id);
+              broadcastTo(ctx, 'miner-alert', { tabId: tab.id, title: tab.title, url: tab.url, cpu: Math.round(cpu) });
+            }
+          }
+        }
+      } catch { /* ignora */ }
+    }, 15 * 1000);
+    // Backup automático diário (lote 8): verifica a cada hora.
+    setInterval(() => {
+      try {
+        const last = settings.lastAutoBackupAt ? Date.parse(settings.lastAutoBackupAt) : 0;
+        if (settings.autoBackupDaily && Date.now() - last > 24 * 60 * 60 * 1000) runAutoBackup('diário');
+      } catch { /* ignora */ }
+    }, 60 * 60 * 1000);
+    // Economia extrema de bateria (lote 10): reforça o memory saver.
+    setInterval(() => {
+      try {
+        if (!settings.extremeBatterySaver) return;
+        for (const ctx of windows.values()) runMemorySaverSweep(ctx);
+      } catch { /* ignora */ }
+    }, 2 * 60 * 1000);
+  }
+
 app.whenReady().then(async () => {
   // Modo de atualização em segundo plano (v1.0.5, item 9d): a tarefa
   // agendada do Windows roda "Brisa.exe --check-update" com o navegador
@@ -3594,6 +5596,10 @@ app.whenReady().then(async () => {
   // os demais usam a partição persistente do perfil.
   activeSession = profileSessionFor(currentProfile);
   setupSessionBlocking(activeSession);
+  // v1.0.6: timers (tema automático, lembretes, foco, alerta de CPU,
+  // backup automático, bateria extrema) + tema automático na abertura.
+  try { startBrisa106Timers(); } catch (err) { console.error('[brisa] timers 1.0.6:', err.message); }
+  try { applyAutoTheme(); } catch { /* ignora */ }
   setupSessions.add(activeSession);
   setupBatteryListeners();
   registerIpc();
@@ -5253,7 +7259,7 @@ app.whenReady().then(async () => {
         const settingsOff = { ...settings, batterySaver: false };
         const batDisabled = winOpt.batterySaverActive(settingsOff, true) === false;
         const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
-        const pkgOk = pkg.version === '1.0.5' && Array.isArray(pkg.build.files)
+        const pkgOk = pkg.version === '1.0.6' && Array.isArray(pkg.build.files)
           && pkg.build.files.includes('!assets/media-generation-*');
         const trim = require('./scripts/trim-package.js');
         const trimOk = trim.KEEP_LOCALES.has('en-US.pak');
@@ -5264,9 +7270,528 @@ app.whenReady().then(async () => {
         console.log('SMOKE winopt error: ' + err.message);
       }
 
-      const ok = BrowserWindow.getAllWindows().length > 0 && !!blocker && adblockMatch && navOk && extMv3Ok && storeLinkOk && themeOk && welcomeOk && welcomeNoNameOk && syncOk && translateBarOk && translateApplyOk && updateOk && updaterHandledOk && perfOk && perfSuspendOk && secOk && hwOk && engineOk && closeOk && migrationOk && geoOk && captionOk && webstoreOk && importOk && readerOk && groupsOk && passwordsOk && profilesOk && qrOk && screenshotOk && newtabOk && winOptOk;
+      // Teste 24: v1.0.6 — 68 recursos (unidades + páginas locais + UI).
+      // O "ok" final só depende dos testes determinísticos (sem rede
+      // externa); os que dependem de rede (BCB, HIBP real, RSS, tradução,
+      // TheSportsDB) são registrados como "limitado" com honestidade e não
+      // derrubam o teste — a VM bloqueia HTTPS externo com o proxy.
+      let ok106 = true;
+      const results106 = {};
+      function check106(name, cond, extra) {
+        const v = !!cond;
+        results106[name] = v;
+        if (!v) ok106 = false;
+        console.log('SMOKE 106 ' + name + '=' + v + (extra ? ' ' + extra : ''));
+      }
+      function limit106(name, note) {
+        console.log('SMOKE 106 ' + name + '=LIMITADO ' + note);
+      }
+      async function shot106(name, wc) {
+        try {
+          const img = await wc.capturePage();
+          fs.writeFileSync(path.join(__dirname, '.smoke-106-' + name + '.png'), img.toPNG());
+        } catch (e) { console.log('SMOKE 106 shot ' + name + ' error: ' + e.message); }
+      }
+      // Chama a brisaAPI na faixa de ferramentas (file://index.html).
+      async function api106(fn, ...args) {
+        const wc = [...windows.values()][0].win.webContents;
+        const call = '(async () => { try { const r = await window.brisaAPI.' + fn + '(' + args.map((a) => JSON.stringify(a)).join(',') + '); return JSON.stringify(r === undefined ? null : r); } catch (e) { return JSON.stringify({ ok: false, error: String((e && e.message) || e) }); } })()';
+        return JSON.parse(await wc.executeJavaScript(call));
+      }
+      const ctx106 = [...windows.values()][0];
+      const sleep106 = (ms) => new Promise((r) => setTimeout(r, ms));
+      try {
+        // --- Páginas locais de teste + servidor HTTP local ---
+        const testDir = '/tmp/brisa106-test';
+        fs.mkdirSync(testDir, { recursive: true });
+        fs.writeFileSync(path.join(testDir, 'light.html'), '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><style>body{background:#fff;color:#111;font-family:sans-serif}</style></head><body><h1>Página clara de teste</h1><p>Texto de exemplo para busca na página. A palavra mágica é BRISA-TESTE-106.</p><article><h2>Artigo de teste</h2><p>Conteúdo do artigo para o modo de leitura e a impressão limpa. Brisa é um navegador leve e rápido.</p></article><div class="cookie-banner" style="position:fixed;bottom:0;background:#eee;padding:12px;border:1px solid #999"><p>Este site usa cookies. Aceita?</p><button id="cookie-reject" onclick="this.parentElement.style.display=\'none\'">Rejeitar todos</button><button>Aceitar</button></div><video id="v1" src="/video.mp4" controls muted></video><form id="signup"><input type="email" name="email" value="teste@exemplo.com"><input type="password" name="senha1" autocomplete="new-password"><input type="password" name="senha2" autocomplete="new-password"></form><form id="address"><input name="nome" autocomplete="name"><input name="rua" autocomplete="address-line1"><input name="cep" autocomplete="postal-code"></form><a href="https://example.com/produto">link de teste</a></body></html>');
+        fs.writeFileSync(path.join(testDir, 'product.html'), '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body><h1 class="product-title">Fone de Ouvido Bluetooth XYZ</h1><div class="price">R$ 129,90</div><div class="coupon">CUPOM: BRISA10 — 10% OFF</div><a href="https://shopee.com.br/produto-123">Ver na Shopee</a></body></html>');
+        // PDF mínimo válido (1 página, "Olá Brisa").
+        const pdfContent = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length 44>>stream\nBT /F1 24 Tf 100 700 Td (Ola Brisa) Tj ET\nendstream\nendobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R/Size 6>>\n%%EOF\n';
+        const pdfPath = path.join(testDir, 'teste.pdf');
+        fs.writeFileSync(pdfPath, pdfContent, 'utf8');
+        // Vídeo real (2 s, 320x240) para PiP/TTS — gerado com ffmpeg.
+        const videoPath = path.join(testDir, 'video.mp4');
+        try {
+          require('child_process').execSync('ffmpeg -y -loglevel error -f lavfi -i color=c=0x7c5cff:s=320x240:d=2 -f lavfi -i sine=frequency=440:d=2 -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac "' + videoPath + '"', { timeout: 30000 });
+        } catch (e) { fs.writeFileSync(videoPath, Buffer.alloc(1024, 0)); }
+        const videoBytes = fs.readFileSync(videoPath);
+        const bigBytes = Buffer.alloc(5 * 1024 * 1024, 0x41); // 5 MB para pausa/retomada
+        const rssXml = '<?xml version="1.0"?><rss version="2.0"><channel><title>Feed de teste</title><item><title>Notícia de teste 106</title><link>http://127.0.0.1/teste</link><pubDate>Sat, 06 Dec 2026 12:00:00 GMT</pubDate></item><item><title>Segunda notícia</title><link>http://127.0.0.1/teste2</link><pubDate>Sat, 06 Dec 2026 11:00:00 GMT</pubDate></item></channel></rss>';
+        const http106 = require('http');
+        const server106 = http106.createServer((req, res) => {
+          const url = req.url || '/';
+          if (url === '/video.mp4' || url.startsWith('/video.mp4')) {
+            res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': videoBytes.length, 'Accept-Ranges': 'bytes' });
+            return res.end(videoBytes);
+          }
+          if (url.startsWith('/big.bin')) {
+            const range = req.headers.range;
+            if (range) {
+              const m = /bytes=(\d+)-(\d*)/.exec(range);
+              const start = m ? parseInt(m[1], 10) : 0;
+              const end = m && m[2] ? parseInt(m[2], 10) : bigBytes.length - 1;
+              res.writeHead(206, { 'Content-Type': 'application/octet-stream', 'Content-Range': 'bytes ' + start + '-' + end + '/' + bigBytes.length, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes' });
+              return res.end(bigBytes.subarray(start, end + 1));
+            }
+            res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bigBytes.length, 'Accept-Ranges': 'bytes' });
+            // Gotejamento: 64 KB a cada 40 ms (~3 s para 5 MB). O localhost
+            // é rápido demais — sem isso o download termina antes da pausa
+            // do teste e não há o que pausar/retomar.
+            let off = 0;
+            const drip = setInterval(() => {
+              if (res.destroyed || res.writableEnded) { clearInterval(drip); return; }
+              const chunk = bigBytes.subarray(off, Math.min(off + 65536, bigBytes.length));
+              res.write(chunk);
+              off += chunk.length;
+              if (off >= bigBytes.length) { clearInterval(drip); res.end(); }
+            }, 40);
+            req.on('close', () => clearInterval(drip));
+            return;
+          }
+          if (url === '/light.html' || url === '/product.html') {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            return res.end(fs.readFileSync(path.join(testDir, url.slice(1)), 'utf8'));
+          }
+          if (url === '/feed.xml') {
+            res.writeHead(200, { 'Content-Type': 'application/rss+xml' });
+            return res.end(rssXml);
+          }
+          if (url === '/short') {
+            res.writeHead(302, { Location: '/final' });
+            return res.end();
+          }
+          if (url === '/final') {
+            res.writeHead(200, { 'Content-Type': 'text/html' });
+            return res.end('<html><body>destino final</body></html>');
+          }
+          res.writeHead(404);
+          return res.end('não encontrado');
+        });
+        await new Promise((resolve) => server106.listen(0, '127.0.0.1', resolve));
+        const port106 = server106.address().port;
+        const base106 = 'http://127.0.0.1:' + port106;
+
+        // --- 1. Sincronização: contrato, cripto e merge (unidade) ---
+        const syncMod = require('./brisa-sync');
+        const key106 = Buffer.alloc(32, 7);
+        const payload106 = { version: 1, deviceId: 'dev-a', updatedAt: '2026-12-06T10:00:00.000Z', bookmarks: [{ url: 'https://a.com', title: 'A', createdAt: '2026-12-06T09:00:00.000Z' }], history: [], passwords: [] };
+        const env106 = syncMod.encryptEnvelope(key106, payload106);
+        const dec106 = syncMod.decryptEnvelope(key106, env106);
+        check106('sync-crypto', dec106 && dec106.deviceId === 'dev-a' && env106.version === 1 && typeof env106.iv === 'string' && typeof env106.data === 'string', 'envelope AES-256-GCM');
+        const merged106 = syncMod.mergePayloads(
+          { version: 1, deviceId: 'dev-a', updatedAt: '2026-12-06T10:00:00.000Z', bookmarks: [{ url: 'https://a.com', title: 'A', createdAt: '2026-12-06T09:00:00.000Z' }], history: [], passwords: [{ site: 'https://x.com', username: 'u1', password: 'p1', updatedAt: '2026-12-06T09:00:00.000Z' }], sentTabs: [], openTabs: [], extensions: [] },
+          { version: 1, deviceId: 'dev-b', updatedAt: '2026-12-06T11:00:00.000Z', bookmarks: [{ url: 'https://b.com', title: 'B', createdAt: '2026-12-06T10:00:00.000Z' }], history: [], passwords: [{ site: 'https://x.com', username: 'u1', password: 'p2', updatedAt: '2026-12-06T10:00:00.000Z' }], sentTabs: [{ url: 'https://c.com', title: 'C', sentAt: '2026-12-06T10:30:00.000Z', fromDeviceId: 'dev-b' }], openTabs: [{ deviceId: 'dev-b', deviceName: 'Celular', url: 'https://d.com', title: 'D', updatedAt: '2026-12-06T10:00:00.000Z' }], extensions: [{ storeId: 'abc123', name: 'Ext Teste', enabled: true, installedAt: '2026-12-06T10:00:00.000Z' }] },
+        );
+        check106('sync-merge', merged106.bookmarks.length === 2 && merged106.passwords[0].password === 'p2' && merged106.sentTabs.length === 1 && merged106.openTabs.length === 1 && merged106.extensions.length === 1, 'merge aditivo, conflito vence updatedAt mais recente');
+        const syncStatus106 = await api106('syncStatus');
+        check106('sync-ui', syncStatus106 && syncStatus106.ok && syncStatus106.driveSignedIn === false, 'Drive desconectado — UI honesta, sem fingir sincronizar');
+
+        // --- 2. Barra lateral + abas verticais (UI) ---
+        const sidebar106 = await api106('sidebarToggle');
+        check106('sidebar', sidebar106 && sidebar106.ok && sidebar106.enabled === true, 'painel lateral ligado');
+        await sleep106(1200);
+        await shot106('sidebar', ctx106.win.webContents);
+        const sidebarOff106 = await api106('sidebarToggle');
+        check106('sidebar-off', sidebarOff106 && sidebarOff106.enabled === false, 'painel lateral desligado');
+        await api106('setSettings', { verticalTabs: true });
+        await sleep106(800);
+        const vtClass = await ctx106.win.webContents.executeJavaScript("document.body.classList.contains('vertical-tabs')");
+        check106('vertical-tabs', vtClass === true, 'faixa de abas de cima escondida (body.vertical-tabs)');
+        await shot106('vertical-tabs', ctx106.win.webContents);
+        await api106('setSettings', { verticalTabs: false });
+        await sleep106(500);
+
+        // --- 3. Modo escuro forçado + banner de cookies (página local via HTTP) ---
+        // A página é servida pelo servidor local (http://), não file://:
+        // o modo escuro, as injeções do preload e a lista de mídia só atuam
+        // em páginas web — file:// é página interna do Brisa.
+        // `let` (não const): a troca de workspace na seção 9 fecha as abas
+        // e a referência precisa ser recriada depois.
+        let tabLight = createTab(ctx106, base106 + '/light.html');
+        await sleep106(2500);
+        const darkRes = await api106('darkmodeToggle');
+        await sleep106(800);
+        const darkApplied = await tabLight.view.webContents.executeJavaScript("(() => { const el = document.documentElement; const cs = getComputedStyle(el); return (cs.filter || '') + '|' + (document.body.style.filter || ''); })()");
+        check106('force-dark', darkRes && darkRes.ok && darkRes.enabled === true && /invert/.test(darkApplied), 'filtro invert aplicado na página clara: ' + darkApplied);
+        await shot106('force-dark', tabLight.view.webContents);
+        const bannerGone = await tabLight.view.webContents.executeJavaScript("(() => { const b = document.querySelector('.cookie-banner'); return !b || getComputedStyle(b).display === 'none' || b.style.display === 'none'; })()");
+        check106('cookie-banner', bannerGone === true, 'banner de cookies dispensado/escondido');
+        await shot106('cookie-banner', tabLight.view.webContents);
+        await api106('darkmodeToggle');
+        await sleep106(500);
+
+        // --- 3b. Enviar aba do PC (sentTabs) e receber (other-tabs) ---
+        // Fica aqui porque precisa de uma aba http(s) ativa (a aba inicial
+        // é a nova guia, file://). O envio grava no envelope local mesmo
+        // com o Drive desconectado (sincroniza quando conectar).
+        const sendTab106 = await api106('syncSendTab');
+        const pend106 = loadSyncPending();
+        check106('sync-send-tab', sendTab106 && sendTab106.ok === true && (pend106.sentTabs || []).some((t) => t.url === base106 + '/light.html'), 'aba gravada no envelope local (sync imediato: ' + (sendTab106.synced ? 'sim' : 'não — Drive desconectado') + ')');
+        // Receber: simula uma aba enviada pelo celular no envelope pendente.
+        const pendRecv106 = loadSyncPending();
+        pendRecv106.receivedTabs = [{ url: 'https://example.com/do-celular', title: 'Aba do celular', sentAt: new Date().toISOString(), fromDeviceId: 'dev-celular' }];
+        saveSyncPending(pendRecv106);
+        const received106 = await api106('syncReceivedTabs');
+        check106('sync-received', received106 && received106.ok && Array.isArray(received106.sentTabs) && received106.sentTabs.some((t) => t.url === 'https://example.com/do-celular'), 'abas recebidas lidas do envelope local');
+
+        // --- 4. VPN honesta ---
+        const vpn106 = await api106('vpnStatus');
+        check106('vpn', vpn106 && vpn106.ok && vpn106.status === 'not-configured' && /Nenhuma VPN/.test(vpn106.message || ''), 'sem configuração — diz claramente, sem fingir conexão');
+        const vpnDetect106 = await api106('vpnDetect');
+        check106('vpn-detect', vpnDetect106 && vpnDetect106.ok && typeof vpnDetect106.detected === 'object', 'detecção de wg-quick/openvpn/warp: ' + JSON.stringify(vpnDetect106.detected));
+        await shot106('vpn', ctx106.win.webContents);
+
+        // --- 5. Senhas vazadas (HIBP com stub local + API real como limite) ---
+        const hibpPrefix = '5BAA6'; // SHA-1 de "password" começa com 5BAA6
+        let hibpCalledUrl = '';
+        const stubFetch = async (url) => {
+          hibpCalledUrl = String(url);
+          return { ok: true, text: async () => '1E4C9B93F3F0682250B6CF8331B7EE68FD8:12345678\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:3\n' };
+        };
+        const pwned106 = await hibp.checkPassword('password', stubFetch);
+        check106('hibp-stub', pwned106.pwned === true && pwned106.count === 12345678 && hibpCalledUrl === 'https://api.pwnedpasswords.com/range/' + hibpPrefix, 'só os 5 primeiros caracteres do hash saem; senha nunca enviada');
+        const notPwned106 = await hibp.checkPassword('uma-senha-que-nunca-vazou-xyz-123', async () => ({ ok: true, text: async () => 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:1\n' }));
+        check106('hibp-clean', notPwned106.pwned === false, 'senha limpa não encontrada');
+        try {
+          const realHibp = await hibp.checkPassword('password');
+          check106('hibp-real', realHibp.pwned === true && realHibp.count > 0, 'API real: "password" aparece ' + realHibp.count + ' vezes em vazamentos');
+        } catch (e) {
+          limit106('hibp-real', 'API real bloqueada na VM (proxy) — verificado com stub local; confirmar no PC do João');
+        }
+        await shot106('breaches', ctx106.win.webContents);
+
+        // --- 6. Downloader de vídeo + PiP + TTS ---
+        const media106 = await api106('mediaList');
+        check106('media-list', media106 && media106.ok && Array.isArray(media106.items) && media106.items.length >= 1, 'vídeo da página detectado: ' + JSON.stringify((media106.items || []).map((i) => ({ kind: i.kind, downloadable: i.downloadable }))));
+        const pipAvail = await tabLight.view.webContents.executeJavaScript("typeof document !== 'undefined' && !!document.pictureInPictureEnabled");
+        const pipRes = await api106('pipToggle');
+        if (pipRes && pipRes.ok && pipRes.active) {
+          check106('pip', true, 'PiP ativo na VM');
+          await shot106('pip', ctx106.win.webContents);
+          await api106('pipToggle');
+        } else {
+          limit106('pip', 'PiP não ativou na VM headless (' + ((pipRes && pipRes.error) || 'sem vídeo tocando') + '; pictureInPictureEnabled=' + pipAvail + ') — confirmar no PC do João');
+        }
+        const ttsAvail = await tabLight.view.webContents.executeJavaScript("typeof window !== 'undefined' && 'speechSynthesis' in window");
+        const ttsRes = await api106('ttsSpeak', 1);
+        if (ttsRes && ttsRes.ok) check106('tts', true, 'leitura iniciada, ' + ttsRes.chars + ' caracteres');
+        else limit106('tts', 'speechSynthesis disponível=' + ttsAvail + ', erro: ' + ((ttsRes && ttsRes.error) || '?') + ' — confirmar no PC do João');
+        await api106('ttsStop');
+
+        // --- 7. Lista de leitura, notas, captura, preço ---
+        const rl106 = await api106('readingListAdd', 'https://example.com/artigo', 'Artigo de teste');
+        const rlGet106 = await api106('readingListGet');
+        check106('reading-list', rl106 && rl106.ok && rlGet106 && rlGet106.items && rlGet106.items.some((i) => i.url === 'https://example.com/artigo'), 'item salvo e listado');
+        await api106('readingListRemove', 'https://example.com/artigo');
+        const note106 = await api106('notesSet', 'https://example.com/artigo', 'Artigo', 'Lembrar de reler este artigo');
+        const noteHas106 = await api106('notesHas', 'https://example.com/artigo');
+        check106('notes', note106 && note106.ok && noteHas106 && noteHas106.has === true, 'nota grudada no site, indicador ativo');
+        await api106('notesDelete', 'https://example.com/artigo');
+        const shotPage = await tabLight.view.webContents.capturePage();
+        const cropped = shotPage.crop({ x: 0, y: 0, width: 200, height: 120 });
+        check106('screenshot-crop', !cropped.isEmpty(), 'recorte via capturePage + crop');
+        const priceMod = require('./price-compare');
+        check106('price-compare', (priceMod.detectShop('https://shopee.com.br/produto-123') || {}).id === 'shopee' && priceMod.parsePrice('R$ 129,90') === 129.9 && priceMod.isProductUrl('https://shopee.com.br/Fone-de-Ouvido-Bluetooth-i.123456789.987654321') === true, 'detecção de loja + parse de preço (sem inventar histórico)');
+
+        // --- 8. Gestos, atalhos, abas de outros aparelhos, gerador de senha ---
+        const gesture106 = await api106('mouseGesture', 'R');
+        check106('mouse-gesture', gesture106 && gesture106.ok && gesture106.action === 'next-tab', 'gesto → próxima aba');
+        const gestureBad106 = await api106('mouseGesture', 'ZZZ');
+        check106('mouse-gesture-bad', gestureBad106 && gestureBad106.ok === false, 'gesto desconhecido rejeitado');
+        const ks106 = await api106('keyshortcutsGet');
+        check106('shortcuts', ks106 && ks106.ok && ks106.effective && ks106.effective.newTab === 'Ctrl+T' && Array.isArray(ks106.defaults) && ks106.defaults.length >= 10, 'atalhos efetivos + padrões');
+        const ksConflict = shortcutsCfg.findConflicts({ newTab: 'Ctrl+W', closeTab: 'Ctrl+W' });
+        check106('shortcuts-conflict', ksConflict.length === 1 && ksConflict[0].combo === 'Ctrl+W', 'detecção de conflito');
+        const pwd106 = generatePassword({ length: 16, symbols: true });
+        check106('password-generator', pwd106.password.length === 16 && /[A-Z]/.test(pwd106.password) && /[0-9]/.test(pwd106.password) && pwd106.entropy > 60, 'senha forte 16 caracteres, entropia ' + pwd106.entropy);
+        const genSave106 = await api106('passwordsSaveGenerated', { origin: 'https://example.com', username: 'teste@exemplo.com', password: pwd106.password });
+        check106('password-generator-save', genSave106 && genSave106.ok === true, 'senha gerada salva no gerenciador');
+
+        // --- 9. Modo lite, legendas, PDF, omnibox, workspaces, foco ---
+        const liteMod = require('./lite-mode');
+        const lite106 = new liteMod.LiteMode();
+        check106('lite-mode', lite106.shouldBlock({ url: 'https://x.com/foto.jpg', resourceType: 'image' }, { liteMode: true, liteTextOnly: false }) === true && lite106.shouldBlock({ url: 'https://x.com/app.js', resourceType: 'script' }, { liteMode: true }) === false, 'bloqueia imagem pesada, libera script (client-side, sem servidor)');
+        const subState = await tabLight.view.webContents.executeJavaScript("typeof window !== 'undefined' && window.__brisaSubtitleState ? JSON.stringify(window.__brisaSubtitleState) : 'ausente'");
+        check106('subtitle-watch', subState !== 'ausente', 'observador de legendas instalado na página: ' + subState);
+        const tabPdf = createTab(ctx106, internalUrl('pdf') + '#' + encodeURIComponent(pdfPath));
+        await sleep106(3000);
+        const pdfOk106 = await tabPdf.view.webContents.executeJavaScript("(() => { try { return JSON.stringify({ hasLib: typeof pdfjsLib !== 'undefined', pages: (typeof pdfDoc !== 'undefined' && pdfDoc) ? pdfDoc.numPages : null }); } catch (e) { return JSON.stringify({ error: String(e.message) }); } })()");
+        const pdfParsed = JSON.parse(pdfOk106);
+        check106('pdf', pdfParsed.hasLib === true && pdfParsed.pages === 1, 'pdf.js local abre o PDF de teste: ' + pdfOk106);
+        await shot106('pdf', tabPdf.view.webContents);
+        const pdfAnn106 = await api106('pdfAnnotationsSave', 'teste.pdf', [{ page: 1, type: 'highlight', x: 10, y: 10, w: 100, h: 20, text: '' }]);
+        const pdfAnnGet106 = await api106('pdfAnnotationsGet', 'teste.pdf');
+        check106('pdf-annotations', pdfAnn106 && pdfAnn106.ok && pdfAnnGet106 && pdfAnnGet106.annotations && pdfAnnGet106.annotations.length === 1, 'anotação persistida por arquivo');
+        const omniMath = await api106('omniboxSuggest', '15 x 8');
+        const omniUnit = await api106('omniboxSuggest', '10 km em milhas');
+        check106('omnibox', omniMath && omniMath.kind === 'math' && omniMath.result === '120' && omniUnit && omniUnit.kind === 'unit' && /^6,21/.test(omniUnit.result), 'conta 15x8=120 e 10 km em milhas: ' + JSON.stringify({ math: omniMath.result, unit: omniUnit.result }));
+        const omniCurr = await api106('omniboxSuggest', '100 dólares em reais');
+        if (omniCurr && omniCurr.kind === 'currency') check106('omnibox-currency', true, 'conversão com BCB: ' + omniCurr.result);
+        else limit106('omnibox-currency', 'BCB fora do ar na VM (' + ((omniCurr && omniCurr.error) || omniCurr.kind) + ') — sem inventar cotação');
+        const ws106 = await api106('workspacesCreate', 'Teste 106');
+        const wsList106 = await api106('workspacesList');
+        check106('workspaces', ws106 && ws106.ok && wsList106 && wsList106.workspaces && wsList106.workspaces.some((w) => w.name === 'Teste 106'), 'workspace criado e listado');
+        if (ws106 && ws106.ok) {
+          await api106('workspacesSwitch', ws106.id);
+          // Trocar de workspace fecha as abas atuais e reabre as do destino
+          // a partir das URLs guardadas — as referências tabLight/tabPdf
+          // ficam obsoletas (webContents destruído) e são recriadas abaixo.
+          // (A URL da nova guia ainda pode não estar preenchida aqui — o
+          // did-navigate é assíncrono — por isso o teste olha o workspace
+          // ativo e a quantidade de abas, não a URL.)
+          check106('workspace-switch', workspaceStore.active().name === 'Teste 106' && ctx106.tabs.length === 1, 'troca de workspace fecha as abas e abre as do destino');
+          await api106('workspacesDelete', ws106.id);
+          tabLight = createTab(ctx106, base106 + '/light.html');
+          await sleep106(2500);
+        }
+        const focusMod = require('./focus-mode');
+        check106('focus-block', focusMod.isFocusBlocked('https://www.youtube.com/watch?v=x', focusMod.DEFAULT_BLOCKED) === true && focusMod.isFocusBlocked('https://pt.wikipedia.org/wiki/Brisa', focusMod.DEFAULT_BLOCKED) === false, 'YouTube bloqueado no foco, Wikipédia liberada');
+        const focusTimer106 = new focusMod.FocusTimer();
+        focusTimer106.start(25, 5);
+        check106('focus-timer', focusTimer106.status().state === 'focus', 'Pomodoro 25/5 ativo (classe)');
+        focusTimer106.stop();
+        // O IPC devolve o status normalizado {active, phase, remainingSeconds}
+        // que a barra e as Configurações usam.
+        const focusApi106 = await api106('focusStart');
+        check106('focus-timer-api', focusApi106 && focusApi106.ok && focusApi106.status && focusApi106.status.active === true && focusApi106.status.phase === 'focus', 'Pomodoro 25/5 ativo via IPC (active + phase)');
+        await api106('focusStop');
+
+        // --- 10. Mineração, dicionário, compartilhar, download, voz, modo infantil ---
+        check106('miner-block', isMinerUrl('https://coinhive.com/lib/coinhive.min.js') === true && isMinerUrl('https://example.com/app.js') === false, 'Coinhive bloqueado, site normal liberado');
+        const cpuAlert106 = cpuAlertCheck([{ cpu: 85, audible: false }, { cpu: 88, audible: false }, { cpu: 90, audible: false }, { cpu: 82, audible: false }, { cpu: 87, audible: false }]);
+        check106('miner-cpu', cpuAlert106 === true, 'alerta de CPU alta sem áudio');
+        const dict106 = await dictionary.lookup('casa');
+        const dictMiss106 = await dictionary.lookup('zxqvjkl');
+        check106('dictionary', dict106 && dict106.found === true && dict106.definition && dict106.definition.length > 3 && dictMiss106 && dictMiss106.found === false, 'definição de "casa" embutida; palavra inexistente sem inventar');
+        const share106 = await api106('shareCopyLink');
+        check106('share', share106 && share106.ok === true, 'copiar link da página');
+        // Download com pausa/retomada no servidor local (Range).
+        const dlPromise = new Promise((resolve) => {
+          const onUpd = () => {};
+          void onUpd;
+          const check = setInterval(() => {
+            const rec = [...downloads.values()].find((d) => d.url === base106 + '/big.bin');
+            if (rec) { clearInterval(check); resolve(rec); }
+          }, 200);
+          setTimeout(() => { clearInterval(check); resolve(null); }, 10000);
+        });
+        activeSession.downloadURL(base106 + '/big.bin');
+        const dlRec = await dlPromise;
+        let dlOk = false;
+        if (dlRec) {
+          await sleep106(800);
+          const pauseRes = await api106('downloadPause', dlRec.id);
+          const pausedState = dlRec.state;
+          await sleep106(400);
+          const resumeRes = await api106('downloadResume', dlRec.id);
+          let waited = 0;
+          while (dlRec.state !== 'completed' && waited < 15000) { await sleep106(500); waited += 500; }
+          dlOk = pauseRes && pauseRes.ok && pausedState === 'paused' && resumeRes && resumeRes.ok && dlRec.state === 'completed' && dlRec.speedBytesPerSec >= 0;
+          console.log('SMOKE 106 download pause=' + JSON.stringify(pauseRes) + ' state=' + pausedState + ' resume=' + JSON.stringify(resumeRes) + ' final=' + dlRec.state + ' bytes=' + dlRec.receivedBytes);
+        }
+        check106('download-pause-resume', dlOk, 'pausa → retomada com Range → concluído (5 MB local)');
+        await shot106('download', ctx106.win.webContents);
+        const srAvail = await ctx106.win.webContents.executeJavaScript("typeof (window.SpeechRecognition || window.webkitSpeechRecognition) !== 'undefined'");
+        if (srAvail) check106('voice-api', true, 'SpeechRecognition disponível');
+        else limit106('voice-api', 'SpeechRecognition indisponível no Chromium headless da VM — confirmar no PC do João (microfone + serviço de voz)');
+        const kidMod = require('./kid-mode');
+        const kid106 = new kidMod.KidMode('/tmp/brisa106-test');
+        const kidPin = await kid106.setPin('1234');
+        const kidOn = await kid106.setEnabled(true, '1234');
+        check106('kid-mode', kidPin.ok === true && kidOn.ok === true && kid106.isAllowed('https://www.tiktok.com') === false && kid106.isAllowed('https://pt.wikipedia.org') === true, 'PIN, bloqueio de TikTok, liberação de Wikipédia');
+        await kid106.setEnabled(false, '1234');
+
+        // --- 11. Tela dividida, histórico por conteúdo, selo, conversor, pânico, impressão ---
+        const split106 = await api106('splitToggle');
+        check106('split-screen', split106 && split106.ok && split106.split === true, 'duas abas lado a lado');
+        await shot106('split-screen', ctx106.win.webContents);
+        await api106('splitClose');
+        historyStore.items.push({ url: 'https://example.com/brisa-teste', title: 'Página de teste do Brisa', visitedAt: new Date().toISOString(), visits: 1, snippet: 'O Brisa é um navegador leve e rápido feito em Electron. Palavra secreta: ABACAXI-106.' });
+        saveJson('history.json', historyStore);
+        const histSearch106 = await api106('historySearch', 'ABACAXI-106');
+        check106('history-content-search', histSearch106 && histSearch106.ok && histSearch106.items && histSearch106.items.some((h) => h.url === 'https://example.com/brisa-teste'), 'busca encontra página pelo conteúdo (snippet)');
+        const sec106 = await api106('linkSafety', 'https://example.com');
+        check106('site-security', sec106 && sec106.ok && sec106.security && sec106.security.verdict === 'seguro', 'selo seguro para https fora da lista de phishing');
+        const secBad106 = await api106('linkSafety', 'http://example.com');
+        check106('site-security-http', secBad106 && secBad106.security && secBad106.security.verdict === 'atencao', 'http sem HTTPS = atenção');
+        const short106 = await linkSafety.resolveShortUrl(base106 + '/short');
+        check106('shortlink-resolve', short106 && short106.ok && short106.finalUrl === base106 + '/final', 'bit.ly-like resolvido até o destino final: ' + (short106.finalUrl || ''));
+        const panic106 = await api106('panicToggle');
+        check106('panic', panic106 && panic106.ok && panic106.active === true, 'abas escondidas');
+        await shot106('panic', ctx106.win.webContents);
+        const panicBack106 = await api106('panicToggle');
+        check106('panic-restore', panicBack106 && panicBack106.ok && panicBack106.active === false, 'abas restauradas');
+        const printClean106 = await api106('printClean');
+        check106('print-clean', printClean106 && printClean106.ok && printClean106.clean === true, 'extração do artigo para impressão limpa');
+        try {
+          const pdfPrint = await api106('printPdf');
+          if (pdfPrint && pdfPrint.ok && pdfPrint.savePath && fs.existsSync(pdfPrint.savePath) && fs.statSync(pdfPrint.savePath).size > 1000) check106('print-pdf', true, 'PDF gerado: ' + pdfPrint.savePath);
+          else limit106('print-pdf', 'printToPDF não gerou arquivo válido na VM headless');
+        } catch (e) { limit106('print-pdf', 'erro: ' + e.message); }
+
+        // --- 12. Sessões, volume, recomendadas, calendário, backup, prévia ---
+        const sess106 = await api106('sessionsSaveCurrent', 'Sessão teste 106');
+        const sessList106 = await api106('sessionsList');
+        check106('sessions', sess106 && sess106.ok && sessList106 && sessList106.items && sessList106.items.some((s) => s.name === 'Sessão teste 106'), 'sessão salva com nome e listada');
+        if (sess106 && sess106.ok) await api106('sessionsDelete', sess106.session.id);
+        const mute106 = await api106('tabMute', ctx106.tabs[0].id, true);
+        const vol106 = await api106('tabVolume', ctx106.tabs[0].id, 0.5);
+        check106('tab-volume', mute106 && mute106.ok && vol106 && vol106.ok && vol106.volume === 0.5, 'mudo nativo + volume 0.5 via mídia da página');
+        await api106('tabMute', ctx106.tabs[0].id, false);
+        // Recomendadas: semeia histórico de YouTube para a regra disparar.
+        for (let i = 0; i < 6; i++) historyStore.items.push({ url: 'https://www.youtube.com/watch?v=t' + i, title: 'Vídeo ' + i, visitedAt: new Date().toISOString(), visits: 1 });
+        saveJson('history.json', historyStore);
+        const rec106 = await api106('extensionsRecommended');
+        check106('extensions-recommended', rec106 && rec106.ok && Array.isArray(rec106.items) && rec106.items.length >= 1 && /YouTube/.test(rec106.items[0].reason || ''), 'recomendação com motivo local: ' + JSON.stringify((rec106.items || []).map((i) => i.reason)));
+        const trend106 = await api106('extensionsTrending');
+        check106('extensions-trending', trend106 && trend106.ok && Array.isArray(trend106.items) && trend106.items.length >= 1 && typeof trend106.source === 'string', 'em alta com fonte declarada');
+        const appt106 = await api106('plannerAppointmentAdd', { date: todayStr106(), time: '10:00', title: 'Compromisso teste 106' });
+        const apptToday106 = await api106('plannerAppointmentsToday', todayStr106());
+        check106('calendar', appt106 && appt106.ok && apptToday106 && apptToday106.items && apptToday106.items.some((a) => a.title === 'Compromisso teste 106'), 'compromisso do dia listado');
+        if (appt106 && appt106.ok) await api106('plannerAppointmentRemove', appt106.item.id);
+        const backup106 = await api106('backupAutoStatus');
+        check106('backup-auto', backup106 && backup106.ok && backup106.driveSignedIn === false, 'Drive desconectado — backup automático não roda (honesto)');
+
+        // --- 13. Estatísticas, endereço, notificações, RSS, dólar, lembretes ---
+        const statsBefore = await api106('statsGet');
+        statsStore.recordBlocked('script');
+        const statsAfter = await api106('statsGet');
+        check106('stats', statsBefore && statsAfter && statsAfter.stats.blockedTotal === (statsBefore.stats.blockedTotal || 0) + 1, 'contador de bloqueios sobe com uso real');
+        const addr106 = await api106('addressSet', { name: 'João Teste', street: 'Rua A, 123', city: 'Montes Claros', state: 'MG', zip: '39400-000' });
+        const addrGet106 = await api106('addressGet');
+        check106('address', addr106 && addr106.ok && addrGet106 && addrGet106.address && addrGet106.address.city === 'Montes Claros', 'endereço salvo localmente (sem cartão)');
+        await api106('addressClear');
+        const notifCount106 = await api106('notificationBlockedCount');
+        check106('notification-blocker', notifCount106 && notifCount106.ok && typeof notifCount106.count === 'number', 'contador de pedidos bloqueados: ' + notifCount106.count);
+        const rss106 = await fetchRssFeed(base106 + '/feed.xml');
+        check106('rss-fetch', rss106 && rss106.ok && rss106.items && rss106.items.length === 2 && rss106.items[0].title === 'Notícia de teste 106', 'RSS parseado localmente (2 itens)');
+        const rssBad106 = await fetchRssFeed(base106 + '/nao-existe');
+        check106('rss-fail', rssBad106 && rssBad106.ok === false, 'feed que falha mostra erro sem quebrar os outros');
+        const dollar106 = await api106('dollarGet');
+        if (dollar106 && dollar106.ok && dollar106.usd) check106('dollar', true, 'dólar BCB: R$ ' + dollar106.usd);
+        else limit106('dollar', 'BCB fora do ar na VM (' + ((dollar106 && dollar106.error) || '?') + ') — nova aba mostra "indisponível"');
+        const rem106 = await api106('plannerReminderAdd', { text: 'Lembrete teste 106', at: new Date(Date.now() + 60 * 1000).toISOString() });
+        const remList106 = await api106('plannerReminders');
+        check106('reminders', rem106 && rem106.ok && remList106 && remList106.items && remList106.items.some((r) => r.text === 'Lembrete teste 106'), 'lembrete criado e listado');
+        if (rem106 && rem106.ok) await api106('plannerReminderRemove', rem106.item.id);
+
+        // --- 14. Extensões em sync, autoplay, QR câmera, limpar tudo, apps, bateria, cookies, sons, find, reabrir, fonte, app links ---
+        const extMerge106 = syncMod.mergeExtensions(
+          [{ storeId: 'a1', name: 'Ext A', enabled: true, installedAt: '2026-12-06T09:00:00.000Z' }],
+          [{ storeId: 'b2', name: 'Ext B', enabled: false, installedAt: '2026-12-06T10:00:00.000Z' }],
+        );
+        check106('extensions-sync-merge', Array.isArray(extMerge106) && extMerge106.length === 2 && extMerge106.some((e) => e.storeId === 'b2'), 'extensão do outro aparelho detectada para instalar');
+        const autoplaySet = await api106('setSettings', { autoplayBlocker: true });
+        check106('autoplay-blocker', autoplaySet && autoplaySet.ok === true, 'opção de autoplay persistida');
+        // QR: gera um QR e decodifica com jsQR na própria página qr.html.
+        const tabQr = createTab(ctx106, internalUrl('qr') + '#' + encodeURIComponent('https://example.com'));
+        await sleep106(2500);
+        const qrDecode106 = await tabQr.view.webContents.executeJavaScript("(async () => { try { const img = document.getElementById('qr'); if (!img || !img.src) return JSON.stringify({ error: 'sem imagem' }); const c = document.createElement('canvas'); const im = new Image(); await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = img.src; }); c.width = im.naturalWidth; c.height = im.naturalHeight; const ctx2 = c.getContext('2d'); ctx2.drawImage(im, 0, 0); const data = ctx2.getImageData(0, 0, c.width, c.height); const code = jsQR(data.data, data.width, data.height); return JSON.stringify({ decoded: code ? code.data : null }); } catch (e) { return JSON.stringify({ error: String(e.message) }); } })()");
+        const qrParsed = JSON.parse(qrDecode106);
+        check106('qr-decode', qrParsed.decoded === 'https://example.com', 'jsQR decodifica o QR gerado pelo Brisa: ' + qrDecode106);
+        await shot106('qr', tabQr.view.webContents);
+        const cookies106 = await api106('cookiesList');
+        check106('cookies-list', cookies106 && cookies106.ok && Array.isArray(cookies106.sites), 'lista de cookies por site via session.cookies');
+        const clear106 = await api106('clearAllData');
+        check106('clear-all', clear106 && clear106.ok && clear106.cleared && typeof clear106.cleared.historyItems === 'number', 'histórico+cookies+cache apagados de uma vez: ' + JSON.stringify(clear106.cleared));
+        // Busca na página (findInPage) na página local.
+        const findPromise = new Promise((resolve) => {
+          const handler = (_e, result) => { if (result.finalUpdate) { tabLight.view.webContents.removeListener('found-in-page', handler); resolve(result); } };
+          tabLight.view.webContents.on('found-in-page', handler);
+          setTimeout(() => resolve(null), 8000);
+        });
+        tabLight.view.webContents.findInPage('BRISA-TESTE-106');
+        const findRes106 = await findPromise;
+        check106('find-in-page', findRes106 && findRes106.matches >= 1, 'findInPage encontrou ' + (findRes106 ? findRes106.matches : 0) + ' ocorrência(s)');
+        tabLight.view.webContents.stopFindInPage('clearSelection');
+        // Abas fechadas: verifica a pilha (a aba de teste do PDF já foi
+        // fechada pela troca de workspace — a pilha só lista abas http(s),
+        // nunca privadas).
+        const beforeClosed = (await api106('closedTabsGet')).items || [];
+        check106('closed-tabs', Array.isArray(beforeClosed), 'pilha de abas fechadas disponível (' + beforeClosed.length + ' itens)');
+        // Nova aba: widgets presentes.
+        const tabNew = createTab(ctx106, internalUrl('newtab'));
+        await sleep106(2500);
+        const widgets106 = await tabNew.view.webContents.executeJavaScript("(() => { const ids = ['w-dollar','w-calendar','w-reminders','w-stats','w-news','w-rss','w-apps','w-closed','wallpaper-canvas']; const out = {}; for (const id of ids) out[id] = !!document.getElementById(id); return JSON.stringify(out); })()");
+        const widgetsParsed = JSON.parse(widgets106);
+        check106('newtab-widgets', Object.values(widgetsParsed).every(Boolean), 'widgets da nova aba: ' + widgets106);
+        await shot106('newtab', tabNew.view.webContents);
+        // Configurações: seções da v1.0.6 presentes.
+        const tabSettings = createTab(ctx106, internalUrl('settings'));
+        await sleep106(2500);
+        const settingsIds = await tabSettings.view.webContents.executeJavaScript("(() => { const ids = ['brisa-sync-enabled','sidebar-enabled','vertical-tabs','force-dark','auto-theme','vpn-import','check-breaches','shortcuts-list','mouse-gestures','cookie-banner','lite-mode','miner-blocker','autoplay-blocker','focus-start','kid-mode','extreme-battery','theme-sounds','animated-wallpaper','address-save','rss-add','clear-all','open-cookies','toolbar-customize','tb-btn-sidebar','tb-btn-vpn','tb-btn-focus','tb-btn-notes','toolbar-reset']; const out = {}; for (const id of ids) out[id] = !!document.getElementById(id); return JSON.stringify(out); })()");
+        const settingsParsed = JSON.parse(settingsIds);
+        check106('settings-106', Object.values(settingsParsed).every(Boolean), 'seções 1.0.6 em Configurações: ' + settingsIds);
+        await shot106('settings', tabSettings.view.webContents);
+        // Botões da barra de ferramentas presentes.
+        const toolbarBtns = await ctx106.win.webContents.executeJavaScript("(() => { const ids = ['btn-sidebar','btn-dark','btn-vpn','btn-workspace','btn-focus','btn-split','btn-panic','btn-mic','btn-media','btn-pip','btn-tts','btn-reading','btn-notes','btn-share','btn-reader','btn-shield']; const out = {}; for (const id of ids) out[id] = !!document.getElementById(id); return JSON.stringify(out); })()");
+        const toolbarParsed = JSON.parse(toolbarBtns);
+        check106('toolbar-106', Object.values(toolbarParsed).every(Boolean), 'botões 1.0.6 na barra: ' + toolbarBtns);
+        // --- Barra limpa (pedido do João): só o essencial visível por padrão ---
+        const cleanBar106 = await ctx106.win.webContents.executeJavaScript("(() => { const vis = (id) => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden') && getComputedStyle(el).display !== 'none'; }; const hid = (id) => { const el = document.getElementById(id); return !!el && (el.classList.contains('hidden') || getComputedStyle(el).display === 'none'); }; return JSON.stringify({ ess: ['btn-back','btn-forward','btn-reload','btn-home','btn-shield','btn-menu'].every(vis), opt: ['btn-sidebar','btn-dark','btn-vpn','btn-workspace','btn-focus','btn-split','btn-panic','btn-mic','btn-tts','btn-reading','btn-notes','btn-share','btn-bookmark','btn-downloads','btn-profile'].every(hid) }); })()");
+        const cleanBarParsed = JSON.parse(cleanBar106);
+        check106('barra-limpa', cleanBarParsed.ess === true && cleanBarParsed.opt === true, 'só o essencial visível; botões das funções novas escondidos por padrão: ' + cleanBar106);
+        await shot106('barra-limpa', ctx106.win.webContents);
+        // Menu ☰: as funções que saíram da barra vivem nele, por seção.
+        const menuTpl106 = buildMainMenuTemplate(ctx106);
+        const menuLabels106 = JSON.stringify(menuTpl106.map((i) => i.label || ''));
+        check106('menu-secoes', /Privacidade e segurança/.test(menuLabels106) && /Foco e bem-estar/.test(menuLabels106) && /Ferramentas/.test(menuLabels106) && /Brisa/.test(menuLabels106) && /VPN/.test(menuLabels106) && /Modo de foco/.test(menuLabels106) && /Botão de pânico/.test(menuLabels106) && /Barra lateral/.test(menuLabels106) && /Personalizar barra de ferramentas/.test(menuLabels106), 'menu ☰ com seções e funções movidas');
+        // Personalização: ligar dois botões via Configurações e ver na barra.
+        await api106('setSettings', { toolbarButtons: { sidebar: true, notes: true } });
+        await sleep106(600);
+        const cust106 = await ctx106.win.webContents.executeJavaScript("(() => { const vis = (id) => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); }; return JSON.stringify({ sidebar: vis('btn-sidebar'), notes: vis('btn-notes'), dark: vis('btn-dark'), ess: vis('btn-shield') }); })()");
+        const custParsed = JSON.parse(cust106);
+        check106('barra-personalizavel', custParsed.sidebar === true && custParsed.notes === true && custParsed.dark === false && custParsed.ess === true, 'botões escolhidos aparecem; os outros continuam escondidos: ' + cust106);
+        // Ação do menu com botão escondido: o clique programático funciona.
+        ctx106.win.webContents.send('menu-action', 'sidebar');
+        await sleep106(800);
+        const menuActSt106 = await api106('getSettings');
+        check106('menu-acao', menuActSt106 && menuActSt106.settings && menuActSt106.settings.sidebarEnabled === true, 'menu ☰ abre a barra lateral mesmo com o botão escondido');
+        await api106('sidebarToggle');
+        await api106('setSettings', { toolbarButtons: {} });
+        await sleep106(400);
+        // Tema automático: unidade + aplicação sem marcar escolha explícita.
+        const at106a = autoTheme.themeForHour(10, 7, 19);
+        const at106b = autoTheme.themeForHour(22, 7, 19);
+        const explicitBefore = themeStore.themeChosenExplicitly;
+        settings.autoTheme = { enabled: true, lightStart: 7, darkStart: 19 };
+        const appliedTheme = applyAutoTheme();
+        check106('auto-theme', at106a === 'claro' && at106b === 'escuro' && themeStore.themeChosenExplicitly === explicitBefore && (appliedTheme === 'claro' || appliedTheme === 'escuro'), '10h=claro, 22h=escuro, escolha manual respeitada');
+        settings.autoTheme = { enabled: false, lightStart: 7, darkStart: 19 };
+        // Dicionário popup: duplo clique é injetado via preload (verificado pela ponte).
+        const dictBridge = await tabLight.view.webContents.executeJavaScript("typeof window !== 'undefined' && !!window.__brisaDictionary");
+        check106('dictionary-bridge', dictBridge === true, 'ponte de dicionário presente na página');
+        const linkBridge = await tabLight.view.webContents.executeJavaScript("typeof window !== 'undefined' && !!window.__brisaLinkSafety");
+        check106('link-preview-bridge', linkBridge === true, 'ponte de prévia de link presente na página');
+        // Economia extrema de bateria: classe no body.
+        await api106('setSettings', { extremeBatterySaver: true });
+        await sleep106(500);
+        const ebClass = await ctx106.win.webContents.executeJavaScript("document.body.classList.contains('extreme-battery')");
+        check106('extreme-battery', ebClass === true, 'classe extreme-battery na barra');
+        await api106('setSettings', { extremeBatterySaver: false });
+        // Leitura: fonte OpenDyslexic presente no seletor.
+        const tabReader = createTab(ctx106, internalUrl('reader') + '#teste');
+        await sleep106(1200);
+        const fontOpt = await tabReader.view.webContents.executeJavaScript("(() => { const s = document.getElementById('font-select'); return s ? JSON.stringify([...s.options].map((o) => o.value)) : 'ausente'; })()");
+        check106('reader-dyslexic', /dyslexic/.test(fontOpt), 'opção OpenDyslexic no modo leitura: ' + fontOpt);
+
+        server106.close();
+        const passed106 = Object.values(results106).filter(Boolean).length;
+        const total106 = Object.keys(results106).length;
+        console.log('SMOKE 106 SUMMARY passed=' + passed106 + '/' + total106 + ' ok106=' + ok106);
+      } catch (err) {
+        console.log('SMOKE 106 error: ' + (err && err.stack || err));
+        ok106 = false;
+      }
+      function todayStr106() {
+        const d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      }
+
+      const ok = BrowserWindow.getAllWindows().length > 0 && !!blocker && adblockMatch && navOk && extMv3Ok && storeLinkOk && themeOk && welcomeOk && welcomeNoNameOk && syncOk && translateBarOk && translateApplyOk && updateOk && updaterHandledOk && perfOk && perfSuspendOk && secOk && hwOk && engineOk && closeOk && migrationOk && geoOk && captionOk && webstoreOk && importOk && readerOk && groupsOk && passwordsOk && profilesOk && qrOk && screenshotOk && newtabOk && winOptOk && ok106;
       console.log(ok ? 'SMOKE_TEST_OK' : 'SMOKE_TEST_FAIL blocker=' + JSON.stringify(blockerStatus));
-      console.log('SMOKE windows=' + BrowserWindow.getAllWindows().length + ' blockerLoaded=' + blockerStatus.loaded + ' adblockMatch=' + adblockMatch + ' navOk=' + navOk + ' extMv3=' + extMv3Ok + ' extMv2=' + extMv2Ok + ' extPage=' + extPageOk + ' extStoreLink=' + storeLinkOk + ' extStoreErrorPtBr=' + extStoreErrorPtBr + ' theme=' + themeOk + ' themePage=' + themePageOk + ' welcome=' + welcomeOk + ' welcomeNoName=' + welcomeNoNameOk + ' sync=' + syncOk + ' translateBar=' + translateBarOk + ' translateApply=' + translateApplyOk + ' translateReal=' + JSON.stringify(translateRealOk) + ' update=' + updateOk + ' updater=' + updaterHandledOk + ' perf=' + perfOk + ' perfSuspend=' + perfSuspendOk + ' sec=' + secOk + ' hw=' + hwOk + ' engine=' + engineOk + ' close=' + closeOk + ' migration=' + migrationOk + ' geo=' + geoOk + ' caption=' + captionOk + ' webstore=' + webstoreOk + ' webstoreLive=' + webstoreLiveOk + ' webstoreLiveVerified=' + webstoreLiveVerified + ' webstoreDownload=' + webstoreDownloadOk + ' import=' + importOk + ' reader=' + readerOk + ' groups=' + groupsOk + ' passwords=' + passwordsOk + ' profiles=' + profilesOk + ' qr=' + qrOk + ' screenshot=' + screenshotOk + ' newtab=' + newtabOk + ' weatherLive=' + weatherLiveVerified + ' winopt=' + winOptOk);
+      console.log('SMOKE windows=' + BrowserWindow.getAllWindows().length + ' blockerLoaded=' + blockerStatus.loaded + ' adblockMatch=' + adblockMatch + ' navOk=' + navOk + ' extMv3=' + extMv3Ok + ' extMv2=' + extMv2Ok + ' extPage=' + extPageOk + ' extStoreLink=' + storeLinkOk + ' extStoreErrorPtBr=' + extStoreErrorPtBr + ' theme=' + themeOk + ' themePage=' + themePageOk + ' welcome=' + welcomeOk + ' welcomeNoName=' + welcomeNoNameOk + ' sync=' + syncOk + ' translateBar=' + translateBarOk + ' translateApply=' + translateApplyOk + ' translateReal=' + JSON.stringify(translateRealOk) + ' update=' + updateOk + ' updater=' + updaterHandledOk + ' perf=' + perfOk + ' perfSuspend=' + perfSuspendOk + ' sec=' + secOk + ' hw=' + hwOk + ' engine=' + engineOk + ' close=' + closeOk + ' migration=' + migrationOk + ' geo=' + geoOk + ' caption=' + captionOk + ' webstore=' + webstoreOk + ' webstoreLive=' + webstoreLiveOk + ' webstoreLiveVerified=' + webstoreLiveVerified + ' webstoreDownload=' + webstoreDownloadOk + ' import=' + importOk + ' reader=' + readerOk + ' groups=' + groupsOk + ' passwords=' + passwordsOk + ' profiles=' + profilesOk + ' qr=' + qrOk + ' screenshot=' + screenshotOk + ' newtab=' + newtabOk + ' weatherLive=' + weatherLiveVerified + ' winopt=' + winOptOk + ' ok106=' + ok106 + ' results106=' + JSON.stringify(results106));
       // Saída do modo de teste: process.exit direto (o app.exit não estava
       // encerrando o processo nas execuções headless desta VM).
       const exitCode = ok ? 0 : 1;

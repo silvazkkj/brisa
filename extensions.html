@@ -56,6 +56,14 @@
       recursos e filtros, o <b>uBlock Origin</b> abaixo é uma ótima opção.
     </div>
 
+    <h2>⭐ Recomendadas para você</h2>
+    <p class="sub" style="color:var(--text-dim,#9aa3b2);margin-bottom:12px">Calculadas só neste aparelho, a partir do seu uso local — nada é enviado para lugar nenhum.</p>
+    <div class="grid" id="recommended-grid"><div class="empty">Carregando...</div></div>
+
+    <h2>🔥 Em alta</h2>
+    <p class="sub" id="trending-source" style="color:var(--text-dim,#9aa3b2);margin-bottom:12px">Ordenadas pela popularidade conhecida.</p>
+    <div class="grid" id="trending-grid"><div class="empty">Carregando...</div></div>
+
     <h2>✅ Extensões instaladas</h2>
     <div class="installed" id="installed-list"><div class="empty">Carregando...</div></div>
 
@@ -175,6 +183,85 @@
       }
     }
 
+    async function renderRecommended(installedIds) {
+      const grid = $('recommended-grid');
+      grid.innerHTML = '';
+      const res = await api.extensionsRecommended();
+      const items = (res && res.ok && res.items) || [];
+      if (!items.length) {
+        grid.innerHTML = '<div class="empty">Nenhuma recomendação por enquanto — use o navegador e as sugestões aparecem aqui.</div>';
+        return;
+      }
+      for (const item of items) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const ico = document.createElement('div');
+        ico.className = 'ico';
+        ico.textContent = item.icon || '🧩';
+        const name = document.createElement('h3');
+        name.textContent = item.name;
+        const desc = document.createElement('p');
+        desc.textContent = item.description;
+        const why = document.createElement('p');
+        why.style.cssText = 'color:var(--accent-2,#22d3ee);font-size:12.5px';
+        why.textContent = 'Recomendada ' + (item.reason || '');
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        const installed = installedIds.has(item.id);
+        btn.textContent = installed ? 'Instalada ✓' : 'Instalar';
+        btn.disabled = installed;
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = 'Instalando...';
+          const r = await api.installStoreExtension(item.id);
+          if (!r || !r.ok) { setStatus('Não foi possível instalar ' + item.name + ': ' + (r && r.error), true); btn.disabled = false; btn.textContent = 'Instalar'; }
+          else { setStatus(item.name + ' instalada ✓'); load(); }
+        });
+        card.append(ico, name, desc, why, btn);
+        grid.appendChild(card);
+      }
+    }
+
+    async function renderTrending(installedIds) {
+      const grid = $('trending-grid');
+      grid.innerHTML = '';
+      const res = await api.extensionsTrending();
+      const items = (res && res.ok && res.items) || [];
+      if (res && res.source) document.getElementById('trending-source').textContent = res.source;
+      if (!items.length) {
+        grid.innerHTML = '<div class="empty">Popularidade indisponível agora.</div>';
+        return;
+      }
+      for (const item of items) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const ico = document.createElement('div');
+        ico.className = 'ico';
+        ico.textContent = item.icon || '🧩';
+        const name = document.createElement('h3');
+        name.textContent = item.name;
+        const desc = document.createElement('p');
+        desc.textContent = item.description;
+        const pop = document.createElement('p');
+        pop.style.cssText = 'color:var(--text-dim,#9aa3b2);font-size:12.5px';
+        pop.textContent = item.popularity ? '🔥 ' + item.popularity.label : 'Popularidade desconhecida';
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        const installed = installedIds.has(item.id);
+        btn.textContent = installed ? 'Instalada ✓' : 'Instalar';
+        btn.disabled = installed;
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = 'Instalando...';
+          const r = await api.installStoreExtension(item.id);
+          if (!r || !r.ok) { setStatus('Não foi possível instalar ' + item.name + ': ' + (r && r.error), true); btn.disabled = false; btn.textContent = 'Instalar'; }
+          else { setStatus(item.name + ' instalada ✓'); load(); }
+        });
+        card.append(ico, name, desc, pop, btn);
+        grid.appendChild(card);
+      }
+    }
+
     async function load() {
       if (!api) return;
       const [catRes, listRes] = await Promise.all([api.getExtensionCatalog(), api.getExtensions()]);
@@ -182,6 +269,8 @@
       const installedIds = new Set((listRes && listRes.ok ? listRes.items : []).map((e) => e.id));
       renderInstalled(listRes && listRes.ok ? listRes.items : []);
       renderCatalog(installedIds);
+      renderRecommended(installedIds);
+      renderTrending(installedIds);
     }
 
     $('btn-file').addEventListener('click', async () => {
