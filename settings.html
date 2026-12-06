@@ -24,8 +24,8 @@
   body.light input[type="text"] { background: #fff; color: #1c1e26; border-color: #d8dbe6; }
   .switch { position: relative; width: 48px; height: 26px; flex-shrink: 0; }
   .switch input { opacity: 0; width: 0; height: 0; }
-  .slider { position: absolute; inset: 0; background: #3a3f55; border-radius: 20px; cursor: pointer; transition: .2s; }
-  .slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .slider { position: absolute; inset: 0; background: #3a3f55; border-radius: 20px; cursor: pointer; transition: background-color .2s; }
+  .slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform .2s; }
   .switch input:checked + .slider { background: var(--accent, #7c5cff); }
   .switch input:checked + .slider:before { transform: translateX(22px); }
   .btn { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
@@ -133,6 +133,10 @@
         <label class="switch"><input type="checkbox" id="downloadProtection"><span class="slider"></span></label>
       </div>
       <div class="row">
+        <div><h2>📍 Acesso à localização (GPS)</h2><p>Permite que os sites peçam sua localização — sempre com o seu consentimento, site por site. O Brisa usa o GPS do sistema quando disponível; sem ele, usa uma localização aproximada (cidade) pela rede. Desligado, nenhum site consegue pedir sua localização.</p></div>
+        <label class="switch"><input type="checkbox" id="locationEnabled"><span class="slider"></span></label>
+      </div>
+      <div class="row">
         <div><h2>🧹 Limpar dados ao sair</h2><p>Apaga cookies e histórico sempre que o navegador é fechado.</p></div>
         <label class="switch"><input type="checkbox" id="clearDataOnExit"><span class="slider"></span></label>
       </div>
@@ -222,6 +226,7 @@
       $('dohEnabled').checked = !!s.dohEnabled;
       $('dohProvider').value = s.dohProvider || 'cloudflare';
       $('downloadProtection').checked = s.downloadProtection !== false;
+      $('locationEnabled').checked = s.locationEnabled !== false;
       $('clearDataOnExit').checked = !!s.clearDataOnExit;
       $('memorySaver').checked = s.memorySaver !== false;
       renderSaverExceptions(s.memorySaverExceptions || []);
@@ -393,6 +398,7 @@
     $('dohEnabled').addEventListener('change', (e) => save({ dohEnabled: e.target.checked }, e.target.checked ? 'DNS seguro ativado ✓' : 'DNS seguro desativado ✓'));
     $('dohProvider').addEventListener('change', (e) => save({ dohProvider: e.target.value }, 'Provedor de DNS seguro alterado ✓'));
     $('downloadProtection').addEventListener('change', (e) => save({ downloadProtection: e.target.checked }, e.target.checked ? 'Proteção de downloads ativada ✓' : 'Proteção de downloads desativada ✓'));
+    $('locationEnabled').addEventListener('change', (e) => save({ locationEnabled: e.target.checked }, e.target.checked ? 'Acesso à localização ativado ✓ Os sites vão pedir sua permissão antes de ver sua localização.' : 'Acesso à localização desativado ✓ Nenhum site vai conseguir pedir sua localização.'));
     $('clearDataOnExit').addEventListener('change', (e) => save({ clearDataOnExit: e.target.checked }, e.target.checked ? 'Os dados serão apagados ao sair ✓' : 'Limpeza ao sair desativada ✓'));
     $('memorySaver').addEventListener('change', (e) => save({ memorySaver: e.target.checked }, e.target.checked ? 'Economia de memória ativada ✓' : 'Economia de memória desativada ✓'));
 

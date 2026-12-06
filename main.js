@@ -26,6 +26,10 @@ try {
   console.log('[brisa] electron-updater indisponível:', err.message);
 }
 
+// Medição de fluidez (v1.0.2): tempo do início do processo até a janela
+// aparecer. Serve para comparar a inicialização antes/depois das otimizações.
+const START_TIME = Date.now();
+
 // ---------------------------------------------------------------------------
 // Armazenamento local (JSON simples, sem dependências extras)
 // ---------------------------------------------------------------------------
@@ -74,6 +78,7 @@ const DEFAULT_SETTINGS = {
   dohEnabled: false, // DNS seguro (DNS over HTTPS)
   dohProvider: 'cloudflare', // cloudflare | google
   downloadProtection: true, // avisar antes de baixar arquivos potencialmente perigosos
+  locationEnabled: true, // acesso à localização: sites podem pedir a localização (com o prompt por site); desligado = todos os pedidos são negados
   clearDataOnExit: false, // apagar cookies e histórico ao fechar o navegador
   sitePermissions: {}, // host -> { camera, microphone, geolocation: 'allow' | 'deny' }
 };
@@ -474,13 +479,85 @@ const BUILTIN_THEMES = [
     description: 'Marrons quentes de café, aconchegante.',
     colors: { background: '#171008', surface: '#221808', surface2: '#31220e', text: '#f5ead6', textDim: '#b39a72', accent: '#d97706', accent2: '#f59e0b', border: '#3f2c14', hover: '#2c1f0c' },
   },
+  {
+    id: 'natureza', name: 'Natureza', author: 'Brisa', light: false,
+    description: 'Vale verde ao entardecer, com imagem de fundo.',
+    backgroundImageFile: 'natureza.jpg',
+    colors: { background: '#0e1a12', surface: '#14261a', surface2: '#1d3524', text: '#eef7f0', textDim: '#93b8a0', accent: '#84cc16', accent2: '#fbbf24', border: '#24402e', hover: '#1d3524' },
+  },
+  {
+    id: 'cidade-noite', name: 'Cidade à Noite', author: 'Brisa', light: false,
+    description: 'Skyline neon à noite, com imagem de fundo.',
+    backgroundImageFile: 'cidade-noite.jpg',
+    colors: { background: '#0a1128', surface: '#0f1930', surface2: '#16233f', text: '#e8eefc', textDim: '#8ba0c9', accent: '#22d3ee', accent2: '#a78bfa', border: '#1d2f55', hover: '#16233f' },
+  },
+  {
+    id: 'praia', name: 'Praia', author: 'Brisa', light: true,
+    description: 'Praia tropical de água cristalina, com imagem de fundo.',
+    backgroundImageFile: 'praia.jpg',
+    colors: { background: '#eaf6f3', surface: '#ffffff', surface2: '#dcefe9', text: '#14332e', textDim: '#4d6f68', accent: '#0891b2', accent2: '#f59e0b', border: '#c8e0d9', hover: '#dcefe9' },
+  },
+  {
+    id: 'abstrato', name: 'Abstrato', author: 'Brisa', light: false,
+    description: 'Ondas de seda em roxo e verde-água, com imagem de fundo.',
+    backgroundImageFile: 'abstrato.jpg',
+    colors: { background: '#120e24', surface: '#1a1433', surface2: '#251d47', text: '#f1ecff', textDim: '#a99bd6', accent: '#a78bfa', accent2: '#2dd4bf', border: '#2f2560', hover: '#221a45' },
+  },
+  {
+    id: 'rosa', name: 'Rosa', author: 'Brisa', light: false,
+    description: 'Rosa vibrante com magenta.',
+    colors: { background: '#220e1c', surface: '#2f1428', surface2: '#401b35', text: '#fdeef6', textDim: '#cf9db8', accent: '#ec4899', accent2: '#f472b6', border: '#55263f', hover: '#381830' },
+  },
+  {
+    id: 'meia-noite', name: 'Meia-Noite', author: 'Brisa', light: false,
+    description: 'Azul-marinho profundo com índigo.',
+    colors: { background: '#0a0e1f', surface: '#10152e', surface2: '#182040', text: '#e8eafc', textDim: '#8b94c4', accent: '#818cf8', accent2: '#38bdf8', border: '#1e2a52', hover: '#141b36' },
+  },
 ];
+
+// Imagens dos temas prontos (v1.0.2): os arquivos ficam em
+// assets/theme-images/ e são convertidos para data URL uma única vez, na
+// primeira vez que a lista de temas é usada. A partir daí o tema com imagem
+// usa exatamente o mesmo mecanismo do criador de temas (campo
+// backgroundImage com data URL) — sem código duplicado.
+const THEME_IMAGES_DIR = path.join(__dirname, 'assets', 'theme-images');
+let builtinThemesResolved = null;
+function getBuiltinThemes() {
+  if (builtinThemesResolved) return builtinThemesResolved;
+  builtinThemesResolved = BUILTIN_THEMES.map((t) => {
+    if (!t.backgroundImageFile) return t;
+    try {
+      const buf = fs.readFileSync(path.join(THEME_IMAGES_DIR, t.backgroundImageFile));
+      return { ...t, backgroundImage: 'data:image/jpeg;base64,' + buf.toString('base64') };
+    } catch (err) {
+      console.log('[brisa] imagem do tema "' + t.id + '" não encontrada:', err.message);
+      return t;
+    }
+  });
+  return builtinThemesResolved;
+}
 
 let themeStore = loadJson('themes.json', { currentThemeId: null, customThemes: [] });
 if (!Array.isArray(themeStore.customThemes)) themeStore.customThemes = [];
 if (!themeStore.currentThemeId) {
   // Migração do tema claro/escuro antigo (settings.json).
   themeStore.currentThemeId = settings.theme === 'light' ? 'claro' : 'escuro';
+  saveJson('themes.json', themeStore);
+}
+
+// Migração única (v1.0.2): perfis da v1.0.0 guardaram o tema escuro como
+// padrão, então a barra do topo ficava preta mesmo depois de atualizar. Quem
+// nunca escolheu um tema explicitamente passa para o tema claro (estilo
+// Chrome). Quem já escolheu um tema (inclusive o escuro) fica como está —
+// a migração nunca roda de novo.
+if (!themeStore.themeMigrationLightDone) {
+  if (themeStore.currentThemeId === 'escuro' && !themeStore.themeChosenExplicitly) {
+    themeStore.currentThemeId = 'claro';
+    settings.theme = 'light';
+    saveJson('settings.json', settings);
+    console.log('[brisa] migração de tema: escuro (padrão antigo) → claro');
+  }
+  themeStore.themeMigrationLightDone = true;
   saveJson('themes.json', themeStore);
 }
 
@@ -502,6 +579,15 @@ function validateTheme(t) {
       return { ok: false, error: 'A cor "' + key + '" do tema é inválida (use formato #rrggbb).' };
     }
   }
+  // Imagem de fundo (opcional, v1.0.2): data URL de imagem, já comprimida
+  // pelo criador de temas (máx. ~1,5 MB). Temas antigos sem imagem continuam válidos.
+  if (t.backgroundImage !== undefined && t.backgroundImage !== null) {
+    if (typeof t.backgroundImage !== 'string'
+      || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(t.backgroundImage)
+      || t.backgroundImage.length > 2000000) {
+      return { ok: false, error: 'A imagem de fundo do tema é inválida (use JPG, PNG ou WebP com até ~1,5 MB).' };
+    }
+  }
   return { ok: true };
 }
 
@@ -510,9 +596,9 @@ function normalizeTheme(t, source) {
   for (const key of THEME_COLOR_KEYS) {
     if (t.colors && typeof t.colors[key] === 'string') colors[key] = t.colors[key];
   }
-  const fallback = BUILTIN_THEMES[0].colors;
+  const fallback = getBuiltinThemes()[0].colors;
   for (const key of THEME_COLOR_KEYS) if (!colors[key]) colors[key] = fallback[key];
-  return {
+  const out = {
     id: t.id,
     name: String(t.name).trim(),
     author: typeof t.author === 'string' && t.author.trim() ? t.author.trim() : 'Comunidade',
@@ -521,6 +607,12 @@ function normalizeTheme(t, source) {
     colors,
     source: source || 'meu',
   };
+  // Imagem de fundo (opcional): passa adiante só se for um data URL válido.
+  // Temas sem imagem simplesmente não têm o campo — nada muda para eles.
+  if (typeof t.backgroundImage === 'string' && t.backgroundImage.startsWith('data:image/')) {
+    out.backgroundImage = t.backgroundImage;
+  }
+  return out;
 }
 
 function loadCommunityThemes() {
@@ -540,14 +632,14 @@ function loadCommunityThemes() {
 
 function getAllThemes() {
   return [
-    ...BUILTIN_THEMES.map((t) => normalizeTheme(t, 'brisa')),
+    ...getBuiltinThemes().map((t) => normalizeTheme(t, 'brisa')),
     ...themeStore.customThemes.map((t) => normalizeTheme(t, 'meu')),
     ...loadCommunityThemes(),
   ];
 }
 
 function resolveTheme(id) {
-  return getAllThemes().find((t) => t.id === id) || normalizeTheme(BUILTIN_THEMES[0], 'brisa');
+  return getAllThemes().find((t) => t.id === id) || normalizeTheme(getBuiltinThemes()[0], 'brisa');
 }
 
 function currentTheme() {
@@ -561,9 +653,35 @@ function saveThemeStore() {
 function setTheme(id) {
   const theme = resolveTheme(id);
   themeStore.currentThemeId = theme.id;
+  themeStore.themeChosenExplicitly = true; // escolha explícita do usuário — a migração nunca muda depois
   saveThemeStore();
   broadcast('theme-changed', { theme });
+  applyTitleBarOverlay(); // botões minimizar/maximizar/fechar acompanham o tema
   return theme;
+}
+
+// Botões minimizar/maximizar/fechar (v1.0.2): com a janela sem frame
+// (frame: false), o Windows desenha os botões como overlay sobre a faixa de
+// abas, com a cor que o Brisa define — clara no tema claro (igual ao Chrome),
+// escura só no tema escuro. Com a barra de título nativa, o Windows
+// desenharia essa área com a cor do tema do Windows (preta no modo escuro
+// do Windows), fora do controle do Brisa — era o que o usuário via no print.
+function titleBarOverlayColors(theme) {
+  if (theme && theme.light) return { color: '#dee1e6', symbolColor: '#5f6368' };
+  const t = theme && theme.colors ? theme.colors : {};
+  return { color: t.background || '#12141a', symbolColor: t.text || '#eef0f6' };
+}
+function applyTitleBarOverlay() {
+  const colors = titleBarOverlayColors(currentTheme());
+  for (const win of BrowserWindow.getAllWindows()) {
+    try {
+      if (typeof win.setTitleBarOverlay === 'function') {
+        win.setTitleBarOverlay({ color: colors.color, symbolColor: colors.symbolColor, height: 40 });
+      }
+    } catch (err) {
+      console.log('[brisa] não foi possível ajustar os botões da janela:', err.message);
+    }
+  }
 }
 
 function saveCustomTheme(themeObj) {
@@ -897,6 +1015,22 @@ function getCtxFromSender(sender) {
   // dentro de uma aba: o sender é o webContents da aba.
   const info = wcToTab.get(sender.id);
   return info ? info.winCtx : null;
+}
+
+// Abre uma URL como nova aba DENTRO do Brisa — nunca no navegador padrão do
+// sistema. Usado pelos links das páginas internas (ex.: "Ver na Chrome Web
+// Store" da loja de extensões, "Baixar atualização"). Se não der para
+// identificar a janela do remetente, usa a primeira janela aberta.
+function openUrlInBrisaTab(sender, url) {
+  let ctx = null;
+  try { ctx = sender ? getCtxFromSender(sender) : null; } catch { ctx = null; }
+  if (!ctx) {
+    const first = windows.values().next().value;
+    if (first) ctx = first;
+  }
+  if (!ctx) return false;
+  createTab(ctx, url);
+  return true;
 }
 
 // Histórico de navegação da aba (API nova do Electron 45, com fallback)
@@ -1861,6 +1995,9 @@ function brisaAntiFingerprint() {
 }
 
 // --- Permissões por site -----------------------------------------------------
+// Hosts que concederam geolocalização nesta sessão sem marcar "lembrar":
+// o provedor de localização do Brisa aceita o pedido desta sessão.
+const geoSessionAllowed = new Set();
 function getSitePermission(host, perm) {
   const entry = settings.sitePermissions && settings.sitePermissions[host];
   return entry ? entry[perm] : undefined;
@@ -1885,6 +2022,8 @@ function setupPermissionHandlers(ses) {
     }
     const host = hostOf(requestingUrl || '');
     if (!host) { callback(false); return; }
+    // Localização desligada nas Configurações: nega sem nem perguntar.
+    if (perms.includes('geolocation') && settings.locationEnabled === false) { callback(false); return; }
     const stored = perms.map((p) => getSitePermission(host, p));
     if (stored.every((d) => d === 'allow')) { callback(true); return; }
     if (stored.some((d) => d === 'deny')) { callback(false); return; }
@@ -1907,6 +2046,9 @@ function setupPermissionHandlers(ses) {
       if (res.checkboxChecked) {
         for (const p of perms) setSitePermission(host, p, allow ? 'allow' : 'deny');
       }
+      // Concedido nesta sessão (mesmo sem "lembrar"): o provedor de
+      // localização do Brisa aceita o pedido desta sessão.
+      if (allow && perms.includes('geolocation')) geoSessionAllowed.add(host);
       callback(allow);
     } catch {
       callback(false);
@@ -1919,6 +2061,58 @@ function setupPermissionHandlers(ses) {
     const host = hostOf(requestingUrl || '');
     return getSitePermission(host, permission) === 'allow';
   });
+}
+
+// --- Geolocalização (v1.0.2) ------------------------------------------------
+// O navigator.geolocation nativo do Electron não tem provedor configurado
+// (sem chave de API do Google e sem garantia de GPS), então, sem isto,
+// getCurrentPosition nunca resolve. O Brisa resolve a posição no processo
+// principal por geolocalização de rede (IP) — aproximada, nível de cidade —
+// como fallback quando o provedor nativo falha. No Windows, se o GPS do
+// sistema responder, o nativo (tentado primeiro, no preload) já entrega a
+// posição precisa e este fallback nem é chamado.
+let geoCache = null; // { at: ms, position }
+function makeGeoPosition(lat, lon, accuracy) {
+  return {
+    coords: { latitude: lat, longitude: lon, accuracy, altitude: null, altitudeAccuracy: null, heading: null, speed: null },
+    timestamp: Date.now(),
+  };
+}
+async function resolveGeolocationPosition() {
+  const now = Date.now();
+  if (geoCache && now - geoCache.at < 5 * 60 * 1000) {
+    return { ok: true, position: geoCache.position, source: 'cache' };
+  }
+  const attempts = [
+    {
+      name: 'ip-api',
+      url: 'http://ip-api.com/json/?fields=status,message,lat,lon,city',
+      parse: (j) => (j && j.status === 'ok' && typeof j.lat === 'number' && typeof j.lon === 'number')
+        ? makeGeoPosition(j.lat, j.lon, 50000) : null,
+    },
+    {
+      name: 'ipwho.is',
+      url: 'https://ipwho.is/',
+      parse: (j) => (j && j.success !== false && typeof j.latitude === 'number' && typeof j.longitude === 'number')
+        ? makeGeoPosition(j.latitude, j.longitude, 50000) : null,
+    },
+  ];
+  for (const a of attempts) {
+    try {
+      const res = await fetch(a.url, { signal: AbortSignal.timeout(6000), headers: { 'User-Agent': 'Brisa/1.0.2' } });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const position = a.parse(data);
+      if (position) {
+        geoCache = { at: now, position };
+        console.log('[brisa] localização aproximada resolvida via ' + a.name + ': ' + position.coords.latitude + ', ' + position.coords.longitude);
+        return { ok: true, position, source: a.name };
+      }
+    } catch (err) {
+      console.log('[brisa] geolocalização via ' + a.name + ' falhou:', err.message);
+    }
+  }
+  return { ok: false, code: 2, message: 'Não foi possível determinar sua localização (sem GPS e sem resposta do serviço de localização por rede). Verifique sua conexão com a internet.' };
 }
 
 function toggleAdblockSite(ctx, url) {
@@ -1947,6 +2141,12 @@ function createMainWindow() {
     minHeight: 520,
     backgroundColor: '#ffffff', // janela clara por padrão, como o Chrome (antes de o tema carregar)
     title: 'Brisa',
+    // Sem a barra de título nativa: os botões minimizar/maximizar/fechar
+    // são o overlay do Windows sobre a faixa de abas, com a cor do tema
+    // (clara no tema claro, como o Chrome). A faixa de abas é a área para
+    // arrastar a janela (ver #tabstrip em styles.css).
+    frame: false,
+    titleBarOverlay: { ...titleBarOverlayColors(currentTheme()), height: 40 },
     autoHideMenuBar: true, // barra de menu (File/Edit/View) oculta; aparece só com Alt
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -1956,6 +2156,9 @@ function createMainWindow() {
     },
   });
   const ctx = createWindowContext(win, ses, false);
+  win.once('ready-to-show', () => {
+    console.log('[brisa] janela pronta em ' + (Date.now() - START_TIME) + ' ms');
+  });
   win.loadFile(path.join(__dirname, 'index.html'));
   win.on('resize', () => layoutViews(ctx));
   // Primeira execução: tela de boas-vindas (pergunta o nome, opcional).
@@ -1974,6 +2177,8 @@ function createPrivateWindow() {
     minHeight: 520,
     backgroundColor: '#1a1218',
     title: 'Brisa — Janela privada',
+    frame: false, // sem barra de título nativa (botões pelo overlay, como na janela principal)
+    titleBarOverlay: { ...titleBarOverlayColors(currentTheme()), height: 40 },
     autoHideMenuBar: true, // barra de menu (File/Edit/View) oculta; aparece só com Alt
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -2183,10 +2388,12 @@ function registerIpc() {
       return { ok: false, error: String(err.message || err) };
     }
   });
-  ipcMain.handle('extensions-open-store-page', async (_e, id) => {
+  ipcMain.handle('extensions-open-store-page', async (e, id) => {
     const item = EXTENSION_CATALOG.find((c) => c.id === id);
     const slug = item ? item.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-') : 'extensao';
-    await shell.openExternal('https://chromewebstore.google.com/detail/' + slug + '/' + id);
+    // Abre a página da loja como nova aba DENTRO do Brisa (nunca no navegador
+    // padrão do sistema — era o bug reportado na v1.0.1).
+    openUrlInBrisaTab(e.sender, 'https://chromewebstore.google.com/detail/' + slug + '/' + id);
     return { ok: true };
   });
 
@@ -2385,6 +2592,26 @@ function registerIpc() {
     return { ok: true };
   });
 
+  // Posição para o navigator.geolocation das páginas (chamado pela ponte
+  // __brisaGeo do preload, que já tentou o provedor nativo antes). Só
+  // responde se o site tem permissão salva ou concedida nesta sessão, e se
+  // a localização está ligada nas Configurações. O site é identificado pelo
+  // URL do próprio webContents que pediu — não dá para falsificar.
+  ipcMain.handle('geolocation-get-position', async (event) => {
+    if (settings.locationEnabled === false) {
+      return { ok: false, code: 1, message: 'O acesso à localização está desligado nas Configurações do Brisa.' };
+    }
+    let pageUrl = '';
+    try { pageUrl = (event.sender && event.sender.getURL()) || ''; } catch { pageUrl = ''; }
+    const host = hostOf(pageUrl);
+    if (!host) return { ok: false, code: 1, message: 'Não foi possível identificar o site que pediu a localização.' };
+    const stored = getSitePermission(host, 'geolocation');
+    if (stored !== 'allow' && !geoSessionAllowed.has(host)) {
+      return { ok: false, code: 1, message: 'O site ' + host + ' não tem permissão para usar sua localização.' };
+    }
+    return resolveGeolocationPosition();
+  });
+
   // --- Verificação de atualizações ---
   ipcMain.handle('check-updates', async () => {
     try { return await checkForUpdates({ manual: true }); }
@@ -2392,7 +2619,9 @@ function registerIpc() {
   });
   ipcMain.handle('update-action', async (_e, action) => {
     if (action === 'download') {
-      if (pendingUpdateInfo && pendingUpdateInfo.htmlUrl) shell.openExternal(pendingUpdateInfo.htmlUrl);
+      // Abre a página da release como nova aba DENTRO do Brisa, para o
+      // usuário baixar o zip pelo gerenciador de downloads do próprio Brisa.
+      if (pendingUpdateInfo && pendingUpdateInfo.htmlUrl) openUrlInBrisaTab(_e.sender, pendingUpdateInfo.htmlUrl);
       return { ok: true };
     }
     if (action === 'dismiss') {
@@ -2499,17 +2728,22 @@ function registerIpc() {
 // Inicialização
 // ---------------------------------------------------------------------------
 app.whenReady().then(async () => {
-  await initBlocker();
+  // Fluidez (v1.0.2): a janela aparece primeiro. O bloqueador carrega em
+  // segundo plano (as requisições passam livres até ele estar pronto — o
+  // pipeline já protege quando !blocker) e o resto do trabalho pesado é
+  // adiado para depois da primeira pintura, para a inicialização não travar.
+  initBlocker().catch((err) => console.error('[brisa] initBlocker:', err.message));
   setupSessionBlocking(session.defaultSession);
   registerIpc();
-  await loadInstalledExtensions();
-  await restoreGoogleBackupIfNewer();
   createMainWindow();
   loadMaliciousList();
-  updateMaliciousList();
+  setTimeout(() => { updateMaliciousList().catch(() => {}); }, 8000);
   setInterval(updateMaliciousList, 24 * 60 * 60 * 1000);
   applyDohSettings();
   setupAutoUpdater();
+  // Extensões instaladas e backup do Google Drive: depois da janela.
+  setTimeout(() => { loadInstalledExtensions().catch((err) => console.warn('[brisa] loadInstalledExtensions:', err.message)); }, 1500);
+  setTimeout(() => { restoreGoogleBackupIfNewer().catch(() => {}); }, 2500);
   // Verificação de atualizações ao abrir (com atraso, para não atrasar a
   // janela) e a cada 6 horas. Sem internet não há aviso; o mesmo aviso não
   // aparece mais de uma vez por dia para a mesma versão.
@@ -2547,6 +2781,51 @@ app.whenReady().then(async () => {
       } catch (err) {
         console.log('SMOKE screenshot error: ' + err.message);
       }
+      // Teste 0: migração única para o tema claro (v1.0.2). Só é verificada
+      // quando o teste foi iniciado com um perfil preparado (BRISA_SMOKE_SEED):
+      // 'migrate-dark' = perfil v1.0.0 (tema escuro salvo, sem flag) -> deve
+      // migrar para claro e gravar a flag, com a faixa do topo clara;
+      // 'explicit-dark' = usuário escolheu escuro explicitamente -> deve
+      // continuar escuro, com a flag gravada. Sem a variável, o teste é
+      // pulado (não afeta o perfil da VM).
+      let migrationOk = true;
+      const seedMode = process.env.BRISA_SMOKE_SEED || '';
+      if (seedMode === 'migrate-dark' || seedMode === 'explicit-dark') {
+        try {
+          const after = JSON.parse(fs.readFileSync(path.join(userData, 'themes.json'), 'utf8'));
+          const ctxM = [...windows.values()][0];
+          const toolbarBg = await ctxM.win.webContents.executeJavaScript("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()");
+          const toolbarLight = await ctxM.win.webContents.executeJavaScript("document.body.classList.contains('light')");
+          console.log('SMOKE migration seed=' + seedMode + ' flag=' + after.themeMigrationLightDone + ' theme=' + after.currentThemeId + ' explicit=' + !!after.themeChosenExplicitly + ' toolbarBg=' + JSON.stringify(toolbarBg) + ' bodyLight=' + toolbarLight);
+          if (seedMode === 'migrate-dark') {
+            migrationOk = after.themeMigrationLightDone === true && after.currentThemeId === 'claro' && toolbarBg === '#f2f3f7' && toolbarLight === true;
+          } else {
+            migrationOk = after.themeMigrationLightDone === true && after.currentThemeId === 'escuro' && toolbarBg === '#12141a' && toolbarLight === false;
+          }
+        } catch (err) {
+          console.log('SMOKE migration error: ' + err.message);
+          migrationOk = false;
+        }
+      }
+      // Botões minimizar/maximizar/fechar (v1.0.2): a faixa de abas reserva
+      // 140px à direita para o overlay do Windows, e aplicar o overlay do
+      // tema atual não gera erro.
+      let captionOk = false;
+      try {
+        const ctxC = [...windows.values()][0];
+        const pad = await ctxC.win.webContents.executeJavaScript("getComputedStyle(document.getElementById('tabstrip')).paddingRight");
+        applyTitleBarOverlay();
+        console.log('SMOKE caption tabstripPaddingRight=' + JSON.stringify(pad));
+        captionOk = pad === '140px';
+      } catch (err) {
+        console.log('SMOKE caption error: ' + err.message);
+      }
+      // Fluidez (v1.0.2): o bloqueador agora carrega em segundo plano;
+      // aguarda ele ficar pronto antes do teste de bloqueio (até 10 s).
+      for (let i = 0; i < 40 && !blockerStatus.loaded; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      console.log('SMOKE blocker ready=' + blockerStatus.loaded);
       // Teste 1: o motor de bloqueio reconhece uma URL de anúncio conhecida
       let adblockMatch = false;
       try {
@@ -2579,7 +2858,7 @@ app.whenReady().then(async () => {
       // Teste 3: Loja de Extensões — instala extensões mínimas locais (MV3 e MV2)
       // pelo mesmo caminho de "Instalar arquivo .crx" / "Carregar descompactada",
       // e verifica se carregam de verdade (content script executa na página).
-      let extMv3Ok = false, extMv2Ok = false, extStoreErrorPtBr = false, extPageOk = false;
+      let extMv3Ok = false, extMv2Ok = false, extStoreErrorPtBr = false, extPageOk = false, storeLinkOk = false;
       const testExtIds = [];
       const testTmpDirs = [];
       try {
@@ -2720,6 +2999,28 @@ app.whenReady().then(async () => {
           const shotExt = await tabE.view.webContents.capturePage();
           fs.writeFileSync(path.join(__dirname, '.smoke-extensions.png'), shotExt.toPNG());
         } catch { /* ignore */ }
+
+        // "Ver na Chrome Web Store" (v1.0.2): tem que abrir como nova aba
+        // DENTRO do Brisa e nunca chamar shell.openExternal (bug da v1.0.1,
+        // que abria o navegador padrão do sistema).
+        try {
+          const beforeIds = new Set(ctxE.tabs.map((t) => t.id));
+          const origOpenExternal = shell.openExternal;
+          const externalCalls = [];
+          shell.openExternal = (url) => { externalCalls.push(url); return Promise.resolve(); };
+          try {
+            await tabE.view.webContents.executeJavaScript("window.brisaAPI.openExtensionStorePage('cjpalhdlnbpafiamejdnhcphjbkeiagm')");
+            await new Promise((r) => setTimeout(r, 2000));
+          } finally {
+            shell.openExternal = origOpenExternal;
+          }
+          const added = ctxE.tabs.filter((t) => !beforeIds.has(t.id));
+          const addedUrl = added.length ? added[0].view.webContents.getURL() : '';
+          console.log('SMOKE ext store-link addedTabs=' + added.length + ' addedUrl=' + addedUrl + ' externalCalls=' + JSON.stringify(externalCalls));
+          storeLinkOk = added.length === 1 && externalCalls.length === 0;
+        } catch (err) {
+          console.log('SMOKE ext store-link error: ' + err.message);
+        }
       } catch (err) {
         console.log('SMOKE ext error: ' + err.message);
       } finally {
@@ -2760,6 +3061,54 @@ app.whenReady().then(async () => {
         themeOk = themeOk && roundTripOk;
         themeStore.customThemes = themeStore.customThemes.filter((t) => t.id !== 'teste-rodada');
         saveThemeStore();
+
+        // Tema com imagem de fundo (v1.0.2): criar com imagem, aplicar,
+        // abrir a nova guia (classe + variável aplicadas), exportar/importar
+        // com a imagem junto e remover a imagem; tema antigo sem imagem
+        // continua válido.
+        const TEST_IMG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='; // PNG 1×1 vermelho
+        const imgTheme = {
+          id: 'teste-imagem', name: 'Teste Imagem', author: 'Teste', description: '', light: false,
+          colors: { ...custom.colors }, backgroundImage: TEST_IMG,
+        };
+        const savedImg = saveCustomTheme(imgTheme);
+        const hasImg = savedImg.backgroundImage === TEST_IMG;
+        setTheme('teste-imagem');
+        const tabN = createTab(ctxT, internalUrl('newtab'));
+        await new Promise((r) => setTimeout(r, 2500));
+        const ntHasClass = await tabN.view.webContents.executeJavaScript("document.body.classList.contains('has-theme-image')");
+        const ntVar = await tabN.view.webContents.executeJavaScript("getComputedStyle(document.documentElement).getPropertyValue('--theme-image').trim().slice(0, 30)");
+        const ntImgOk = ntHasClass === true && String(ntVar).startsWith('url("data:image/png');
+        const exportImgPath = path.join(os.tmpdir(), 'teste-imagem.brisa-theme');
+        exportThemeToFile('teste-imagem', exportImgPath);
+        themeStore.customThemes = themeStore.customThemes.filter((t) => t.id !== 'teste-imagem');
+        saveThemeStore();
+        const importedImg = importThemeFromFile(exportImgPath);
+        const imgRoundTripOk = importedImg.backgroundImage === TEST_IMG;
+        const withoutImg = { ...imgTheme };
+        delete withoutImg.backgroundImage;
+        const savedNoImg = saveCustomTheme(withoutImg);
+        const removedOk = !savedNoImg.backgroundImage;
+        const oldOk = validateTheme(custom).ok;
+        console.log('SMOKE theme image hasImg=' + hasImg + ' newtabClass=' + ntHasClass + ' var=' + JSON.stringify(ntVar) + ' roundTrip=' + imgRoundTripOk + ' removed=' + removedOk + ' oldOk=' + oldOk);
+        themeOk = themeOk && hasImg && ntImgOk && imgRoundTripOk && removedOk && oldOk;
+        themeStore.customThemes = themeStore.customThemes.filter((t) => t.id !== 'teste-imagem');
+        saveThemeStore();
+
+        // Temas prontos (v1.0.2): 13 embutidos, 4 com imagem de fundo.
+        const builtins = getAllThemes().filter((t) => t.source === 'brisa');
+        const builtinsWithImage = builtins.filter((t) => t.backgroundImage && t.backgroundImage.startsWith('data:image/jpeg;base64,'));
+        console.log('SMOKE theme builtins=' + builtins.length + ' withImage=' + builtinsWithImage.length + ' ids=' + builtins.map((t) => t.id).sort().join(','));
+        const builtinsOk = builtins.length === 13 && builtinsWithImage.length === 4
+          && ['natureza', 'cidade-noite', 'praia', 'abstrato'].every((id) => builtinsWithImage.some((t) => t.id === id));
+        // Aplicar um tema pronto com imagem e ver a nova guia com a imagem.
+        setTheme('natureza');
+        const tabNI = createTab(ctxT, internalUrl('newtab'));
+        await new Promise((r) => setTimeout(r, 2500));
+        const ntImgClass = await tabNI.view.webContents.executeJavaScript("document.body.classList.contains('has-theme-image')");
+        console.log('SMOKE theme builtin image newtabClass=' + ntImgClass);
+        themeOk = themeOk && builtinsOk && ntImgClass === true;
+
         setTheme('escuro');
         try {
           const shotTheme = await tabT.view.webContents.capturePage();
@@ -3100,9 +3449,74 @@ app.whenReady().then(async () => {
         console.log('SMOKE close error: ' + err.message);
       }
 
-      const ok = BrowserWindow.getAllWindows().length > 0 && !!blocker && adblockMatch && navOk && extMv3Ok && themeOk && welcomeOk && welcomeNoNameOk && syncOk && translateBarOk && translateApplyOk && updateOk && updaterHandledOk && perfOk && perfSuspendOk && secOk && hwOk && engineOk && closeOk;
+      // Teste 13: geolocalização — o provedor do processo principal resolve
+      // ou falha de forma limpa (sem travar); na página, getCurrentPosition
+      // com permissão pré-concedida resolve via fallback ou erro limpo;
+      // com permissão negada, erro 1 (sem fallback). Na VM não há GPS: o
+      // caminho nativo falha e o fallback por rede (IP, aproximado) é o que
+      // responde — por isso o teste aceita posição OU erro 2/3 na página.
+      let geoOk = false;
+      try {
+        const t0 = Date.now();
+        const direct = await resolveGeolocationPosition();
+        const directMs = Date.now() - t0;
+        const directOk = direct && typeof direct.ok === 'boolean' && directMs < 20000
+          && (direct.ok
+            ? (typeof direct.position.coords.latitude === 'number' && typeof direct.position.coords.longitude === 'number')
+            : direct.code === 2);
+        console.log('SMOKE geo direct ok=' + (direct && direct.ok) + ' source=' + (direct && direct.source) + ' ms=' + directMs
+          + ' detail=' + JSON.stringify(direct && direct.ok
+            ? { lat: direct.position.coords.latitude, lon: direct.position.coords.longitude, acc: direct.position.coords.accuracy }
+            : { code: direct && direct.code, message: direct && direct.message }));
+        // Página local servida por HTTP (host 127.0.0.1, permissão pré-concedida).
+        const http = require('http');
+        const geoHtml = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>Geo</title></head><body><div id="r">aguardando</div><script>'
+          + 'navigator.geolocation.getCurrentPosition('
+          + 'function(p){document.getElementById("r").textContent="OK "+p.coords.latitude+","+p.coords.longitude+" acc="+p.coords.accuracy;},'
+          + 'function(e){document.getElementById("r").textContent="ERR "+e.code;},'
+          + '{timeout:25000});'
+          + '</script></body></html>';
+        const server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(geoHtml); });
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const port = server.address().port;
+        const ctxG = [...windows.values()][0];
+        setSitePermission('127.0.0.1', 'geolocation', 'allow');
+        const tabG = createTab(ctxG, 'http://127.0.0.1:' + port + '/geo.html');
+        let pageResult = '';
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          try { pageResult = await tabG.view.webContents.executeJavaScript("document.getElementById('r') ? document.getElementById('r').innerText : ''"); } catch { pageResult = ''; }
+          if (pageResult && pageResult !== 'aguardando') break;
+        }
+        console.log('SMOKE geo page result=' + JSON.stringify(pageResult));
+        const pageOk = /^OK -?\d+(\.\d+)?,-?\d+(\.\d+)? acc=\d+$/.test(pageResult) || pageResult === 'ERR 2' || pageResult === 'ERR 3';
+        // Permissão negada → erro 1, sem fallback.
+        setSitePermission('127.0.0.1', 'geolocation', 'deny');
+        await tabG.view.webContents.loadURL('http://127.0.0.1:' + port + '/geo.html');
+        let denyResult = '';
+        for (let i = 0; i < 10; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          try { denyResult = await tabG.view.webContents.executeJavaScript("document.getElementById('r') ? document.getElementById('r').innerText : ''"); } catch { denyResult = ''; }
+          if (denyResult && denyResult !== 'aguardando') break;
+        }
+        console.log('SMOKE geo deny result=' + JSON.stringify(denyResult));
+        const denyOk = denyResult === 'ERR 1';
+        // O interruptor existe em Configurações e vem ligado por padrão.
+        const tabS = createTab(ctxG, internalUrl('settings'));
+        await new Promise((r) => setTimeout(r, 2000));
+        const locSwitch = await tabS.view.webContents.executeJavaScript("document.getElementById('locationEnabled') ? document.getElementById('locationEnabled').checked : null");
+        console.log('SMOKE geo settings switch=' + locSwitch);
+        delete settings.sitePermissions['127.0.0.1'];
+        saveJson('settings.json', settings);
+        try { server.close(); } catch { /* ignora */ }
+        geoOk = directOk && pageOk && denyOk && locSwitch === true;
+      } catch (err) {
+        console.log('SMOKE geo error: ' + err.message);
+      }
+
+      const ok = BrowserWindow.getAllWindows().length > 0 && !!blocker && adblockMatch && navOk && extMv3Ok && storeLinkOk && themeOk && welcomeOk && welcomeNoNameOk && syncOk && translateBarOk && translateApplyOk && updateOk && updaterHandledOk && perfOk && perfSuspendOk && secOk && hwOk && engineOk && closeOk && migrationOk && geoOk && captionOk;
       console.log(ok ? 'SMOKE_TEST_OK' : 'SMOKE_TEST_FAIL blocker=' + JSON.stringify(blockerStatus));
-      console.log('SMOKE windows=' + BrowserWindow.getAllWindows().length + ' blockerLoaded=' + blockerStatus.loaded + ' adblockMatch=' + adblockMatch + ' navOk=' + navOk + ' extMv3=' + extMv3Ok + ' extMv2=' + extMv2Ok + ' extPage=' + extPageOk + ' extStoreErrorPtBr=' + extStoreErrorPtBr + ' theme=' + themeOk + ' themePage=' + themePageOk + ' welcome=' + welcomeOk + ' welcomeNoName=' + welcomeNoNameOk + ' sync=' + syncOk + ' translateBar=' + translateBarOk + ' translateApply=' + translateApplyOk + ' translateReal=' + JSON.stringify(translateRealOk) + ' update=' + updateOk + ' updater=' + updaterHandledOk + ' perf=' + perfOk + ' perfSuspend=' + perfSuspendOk + ' sec=' + secOk + ' hw=' + hwOk + ' engine=' + engineOk + ' close=' + closeOk);
+      console.log('SMOKE windows=' + BrowserWindow.getAllWindows().length + ' blockerLoaded=' + blockerStatus.loaded + ' adblockMatch=' + adblockMatch + ' navOk=' + navOk + ' extMv3=' + extMv3Ok + ' extMv2=' + extMv2Ok + ' extPage=' + extPageOk + ' extStoreLink=' + storeLinkOk + ' extStoreErrorPtBr=' + extStoreErrorPtBr + ' theme=' + themeOk + ' themePage=' + themePageOk + ' welcome=' + welcomeOk + ' welcomeNoName=' + welcomeNoNameOk + ' sync=' + syncOk + ' translateBar=' + translateBarOk + ' translateApply=' + translateApplyOk + ' translateReal=' + JSON.stringify(translateRealOk) + ' update=' + updateOk + ' updater=' + updaterHandledOk + ' perf=' + perfOk + ' perfSuspend=' + perfSuspendOk + ' sec=' + secOk + ' hw=' + hwOk + ' engine=' + engineOk + ' close=' + closeOk + ' migration=' + migrationOk + ' geo=' + geoOk + ' caption=' + captionOk);
       // Saída do modo de teste: process.exit direto (o app.exit não estava
       // encerrando o processo nas execuções headless desta VM).
       const exitCode = ok ? 0 : 1;

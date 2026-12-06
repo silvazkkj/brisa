@@ -113,3 +113,177 @@ if (typeof location !== 'undefined' && location.protocol === 'file:') {
     restartBrowser: () => ipcRenderer.invoke('app-restart'),
   });
 }
+
+// --- Geolocalização (v1.0.2) -----------------------------------------------
+// O provedor nativo do Chromium no Electron não tem chave de API nem GPS
+// garantido: sem isto, getCurrentPosition pode nunca responder. A solução
+// tem duas partes:
+//  1. esta ponte mínima (vale para todas as páginas): só permite pedir a
+//     posição ao processo principal — que confere a permissão do site
+//     antes de responder. A página nunca fala com o processo principal
+//     diretamente, e o endereço do site é lido do próprio webContents
+//     (não dá para falsificar);
+//  2. o override de navigator.geolocation, injetado no MUNDO PRINCIPAL da
+//     página (um <script> comum, antes dos scripts da página). Definir a
+//     propriedade no mundo isolado do preload NÃO aparece para a página
+//     (comprovado por teste) — por isso a injeção. A lógica: tenta o
+//     provedor nativo primeiro (no Windows ele pode usar o GPS do sistema,
+//     com a precisão real); se falhar ou demorar, usa o provedor do Brisa
+//     (localização aproximada por rede, no processo principal); se o usuário
+//     negar a permissão, o erro é repassado sem fallback.
+// Limite honesto: páginas com CSP rígido (script-src sem 'unsafe-inline')
+// bloqueiam o <script> injetado — nelas vale o provedor nativo.
+contextBridge.exposeInMainWorld('__brisaGeo', {
+  getPosition: () => ipcRenderer.invoke('geolocation-get-position'),
+});
+
+// Roda NO MUNDO PRINCIPAL da página (via <script> injetado): por isso só usa
+// globais da página (window, navigator, Promise, ...) e a ponte __brisaGeo.
+// Não referencia nada do preload — a função é serializada com toString().
+function brisaGeolocationOverride() {
+  try {
+    if (window.__brisaGeoInstalled) return;
+    var nav = navigator;
+    var orig = nav.geolocation;
+    if (!orig || typeof orig.getCurrentPosition !== 'function') return;
+    var origGet = orig.getCurrentPosition.bind(orig);
+    var origWatch = typeof orig.watchPosition === 'function' ? orig.watchPosition.bind(orig) : null;
+    var origClear = typeof orig.clearWatch === 'function' ? orig.clearWatch.bind(orig) : null;
+    var NATIVE_TIMEOUT_MS = 8000;
+    var FALLBACK_POLL_MS = 60000;
+
+    function posError(code, message) {
+      var err = new Error(message || '');
+      err.code = code;
+      err.PERMISSION_DENIED = 1;
+      err.POSITION_UNAVAILABLE = 2;
+      err.TIMEOUT = 3;
+      return err;
+    }
+    function callNative(options) {
+      return new Promise(function (resolve, reject) {
+        var settled = false;
+        var wanted = options && typeof options.timeout === 'number' && options.timeout > 0 ? options.timeout : NATIVE_TIMEOUT_MS;
+        var limit = Math.min(NATIVE_TIMEOUT_MS, wanted);
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          reject(posError(3, 'Tempo esgotado ao obter a localização.'));
+        }, limit);
+        try {
+          origGet(
+            function (pos) { if (settled) return; settled = true; clearTimeout(timer); resolve(pos); },
+            function (err) { if (settled) return; settled = true; clearTimeout(timer); reject(err); },
+            options
+          );
+        } catch (err) {
+          if (!settled) { settled = true; clearTimeout(timer); reject(err); }
+        }
+      });
+    }
+    function callFallback() {
+      var bridge = window.__brisaGeo;
+      if (!bridge || typeof bridge.getPosition !== 'function') {
+        return Promise.reject(posError(2, 'Localização indisponível.'));
+      }
+      return bridge.getPosition().then(function (res) {
+        if (res && res.ok && res.position) return res.position;
+        throw posError((res && res.code) || 2, (res && res.message) || 'Localização indisponível.');
+      });
+    }
+    function onError(cb, err) { if (typeof cb === 'function') { try { cb(err); } catch (e) { /* ignora */ } } }
+
+    var watchSeq = 0;
+    var watchers = new Map(); // id -> { nativeId, timer, stopped, gotPosition }
+    function stopWatcher(w) {
+      if (!w) return;
+      if (w.timer) { clearInterval(w.timer); w.timer = null; }
+      if (w.nativeId !== null && w.nativeId !== undefined && origClear) {
+        try { origClear(w.nativeId); } catch (e) { /* ignora */ }
+      }
+      w.nativeId = null;
+    }
+
+    var geo = {
+      getCurrentPosition: function (success, error, options) {
+        var ok = typeof success === 'function' ? success : function () {};
+        callNative(options).then(ok).catch(function (nativeErr) {
+          if (nativeErr && nativeErr.code === 1) { onError(error, nativeErr); return; }
+          callFallback().then(ok).catch(function (err) { onError(error, err); });
+        });
+      },
+      watchPosition: function (success, error, options) {
+        var ok = typeof success === 'function' ? success : function () {};
+        var id = ++watchSeq;
+        var w = { nativeId: null, timer: null, stopped: false, gotPosition: false };
+        watchers.set(id, w);
+        var startFallback = function () {
+          if (w.stopped) return;
+          stopWatcher(w); // para o nativo, para não entregar em duplicidade
+          var poll = function () {
+            if (w.stopped) return;
+            callFallback().then(function (pos) { if (!w.stopped) ok(pos); }).catch(function () { /* tenta de novo no próximo ciclo */ });
+          };
+          poll();
+          w.timer = setInterval(poll, FALLBACK_POLL_MS);
+        };
+        if (origWatch) {
+          try {
+            w.nativeId = origWatch(
+              function (pos) { w.gotPosition = true; if (!w.stopped) ok(pos); },
+              function (err) {
+                if (w.stopped) return;
+                if (err && err.code === 1) { onError(error, err); return; }
+                startFallback();
+              },
+              options
+            );
+            // Se o nativo não entregar nada, usa o fallback.
+            setTimeout(function () { if (!w.stopped && !w.gotPosition) startFallback(); }, NATIVE_TIMEOUT_MS);
+          } catch (e) { startFallback(); }
+        } else {
+          startFallback();
+        }
+        return id;
+      },
+      clearWatch: function (id) {
+        var w = watchers.get(id);
+        if (!w) return;
+        w.stopped = true;
+        stopWatcher(w);
+        watchers.delete(id);
+      },
+    };
+    Object.defineProperty(nav, 'geolocation', { value: geo, configurable: true });
+    window.__brisaGeoInstalled = true;
+  } catch (e) { /* mantém o provedor nativo */ }
+}
+
+(function injectBrisaGeolocation() {
+  try {
+    var src = '(' + brisaGeolocationOverride.toString() + ')();';
+    var done = false;
+    var inject = function () {
+      if (done) return;
+      var root = document.documentElement || document.head || document.body;
+      if (!root) return;
+      done = true;
+      try {
+        var el = document.createElement('script');
+        el.textContent = src;
+        root.appendChild(el);
+        el.remove();
+      } catch (e) { /* sem injeção: vale o nativo */ }
+    };
+    if (document.documentElement) { inject(); return; }
+    // Injeta assim que o <html> existir (antes dos scripts da página).
+    try {
+      var obs = new MutationObserver(function () {
+        inject();
+        if (done && obs) obs.disconnect();
+      });
+      obs.observe(document, { childList: true });
+    } catch (e) { /* sem observer: vale o fallback abaixo */ }
+    document.addEventListener('DOMContentLoaded', inject, { once: true });
+  } catch (e) { /* sem injeção: vale o nativo */ }
+})();

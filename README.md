@@ -42,9 +42,11 @@ Abra em `brisa://extensions`, pelo atalho na nova guia, no menu (☰) ou nas Con
 
 Abra em `brisa://themes`, pelo atalho na nova guia, no menu (☰) ou nas Configurações.
 
-- **Temas prontos**: Claro, Escuro, Oceano, Floresta, Pôr do Sol, Roxo Neon e Café — um clique aplica na hora em toda a interface (barra de ferramentas, abas e páginas internas).
+- **Temas prontos**: Claro, Escuro, Oceano, Floresta, Pôr do Sol, Roxo Neon, Café, Rosa e Meia-Noite — e mais 4 com imagem de fundo: Natureza, Cidade à Noite, Praia e Abstrato. Um clique aplica na hora em toda a interface (barra de ferramentas, abas e páginas internas) e a imagem aparece na nova guia e no topo do navegador.
+- **Migração para o tema claro (v1.0.2)**: quem atualizou a partir da v1.0.0 e nunca escolheu um tema passa para o tema claro (estilo Chrome) uma única vez na inicialização — a barra do topo fica clara como a do Chrome. Quem já escolheu um tema (inclusive o Escuro) continua com o dele para sempre.
+- **Botões da janela (v1.0.2)**: minimizar, maximizar e fechar seguem o tema — claros no tema claro, escuros só no tema escuro, como no Chrome. O Brisa usa janela sem barra de título nativa: os botões são o overlay do Windows sobre a faixa de abas, com a cor definida pelo tema a cada troca. *Limite honesto: os botões em si são desenhados pelo Windows; a cor do fundo e dos ícones é a que o Brisa define — a confirmação visual final é no PC com Windows.*
 - **Temas da comunidade**: temas feitos por quem usa o Brisa, instalados com um clique. Os arquivos ficam em `assets/themes/`.
-- **Criar meu tema**: construtor com nome, autor, seletores de cor e prévia ao vivo. O tema é salvo no seu Brisa e pode ser **exportado como arquivo `.brisa-theme`** (JSON) para compartilhar, ou **importado** de um arquivo recebido de alguém.
+- **Criar meu tema**: construtor com nome, autor, seletores de cor e prévia ao vivo. Dá para escolher uma **imagem de fundo** do computador (a foto é reduzida para no máximo 1920 px e comprimida, aparece na nova guia e no topo do navegador, e pode ser removida depois). O tema é salvo no seu Brisa e pode ser **exportado como arquivo `.brisa-theme`** (JSON, com a imagem junto) para compartilhar, ou **importado** de um arquivo recebido de alguém.
 
 ### Como contribuir com um tema
 
@@ -113,6 +115,7 @@ O Brisa verifica se há versão nova ao abrir (com um pequeno atraso) e a cada 6
 
 Abra em `brisa://desempenho`, pelo menu (☰) ou nas Configurações.
 
+- **Inicialização mais rápida (v1.0.2)**: a janela aparece primeiro; o bloqueador de anúncios, as extensões instaladas e o backup do Google Drive carregam depois, em segundo plano. A barra de ferramentas também não recria mais as abas a cada evento — só o que mudou é atualizado — então a interface não trava durante a navegação.
 - **Ao vivo**: memória total e CPU total do navegador, gráficos de linha/área atualizados a cada 2 segundos e um cartão por aba com barra de uso, ordenado por maior consumo (dá para ordenar por CPU ou por nome).
 - **Ações por aba**: **Focar na aba**, **Suspender agora** (libera a memória da aba — ela volta ao normal quando você clica nela) e **Manter ativo** (o site entra na lista de exceções e nunca é suspenso).
 - **Economia de memória**: quando ligada (padrão), abas sem uso por mais de 5 minutos "dormem" sozinhas. O interruptor fica na página de Desempenho e em Configurações. Páginas do próprio Brisa e a aba ativa nunca dormem.
@@ -127,6 +130,7 @@ Tudo reunido em **Configurações → Segurança**.
 - **🔐 DNS seguro (DoH)** (desligado por padrão): usa `app.configureHostResolver` do Electron para resolver endereços de forma criptografada, com provedor **Cloudflare** ou **Google** selecionável. Vale a partir da próxima navegação, sem precisar reiniciar.
 - **⬇️ Proteção de downloads** (ligada por padrão): antes de baixar arquivos potencialmente perigosos (`.exe`, `.msi`, `.scr`, `.bat`, `.ps1`, `.jar`, `.apk` e outros), o Brisa pergunta se você quer baixar mesmo assim.
 - **📷 Permissões por site**: quando um site pede câmera, microfone ou localização, o Brisa pergunta (Permitir/Bloquear) com a opção **Lembrar desta decisão para este site**. As decisões ficam salvas e podem ser apagadas em Configurações → Permissões por site.
+- **📍 Acesso à localização (GPS)** (ligado por padrão): quando um site pede sua localização, o Brisa usa o GPS do sistema quando disponível; sem ele, usa uma localização aproximada (nível de cidade) pela rede, para o `navigator.geolocation` responder de verdade em vez de ficar sem resposta. Dá para desligar tudo em Configurações → Segurança. *Limite honesto: a posição por rede é aproximada (cidade, não rua); a precisão de GPS depende do GPS do Windows no PC.*
 - **🧹 Limpar dados ao sair** (desligada por padrão): apaga cookies e histórico sempre que o navegador é fechado.
 
 ## 🚀 Como rodar (Windows)

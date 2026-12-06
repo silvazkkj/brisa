@@ -83,6 +83,17 @@
       </div>
       <div class="colors" id="color-fields"></div>
       <label class="check"><input type="checkbox" id="f-light"> Tema claro (textos escuros sobre fundo claro)</label>
+      <div class="field">
+        <label>Imagem de fundo (opcional)</label>
+        <p style="font-size:12.5px;color:var(--text-dim,#9aa3b2);line-height:1.5;margin-bottom:8px;">Uma foto do seu computador como fundo da nova guia e do topo do navegador. A imagem é reduzida para no máximo 1920 px e comprimida, para o tema continuar leve.</p>
+        <div class="row-btns" style="align-items:center;">
+          <button class="btn ghost small" id="btn-image" type="button">Escolher imagem...</button>
+          <button class="btn ghost small" id="btn-image-remove" type="button" style="display:none;">Remover imagem</button>
+          <span id="image-info" style="font-size:12.5px;color:var(--text-dim,#9aa3b2);"></span>
+        </div>
+        <img id="image-thumb" alt="Prévia da imagem de fundo" style="display:none;max-width:220px;max-height:120px;border-radius:10px;margin-top:10px;border:1px solid var(--border,#2c3040);">
+        <input type="file" id="f-image" accept="image/*" hidden>
+      </div>
       <div>
         <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Prévia ao vivo</div>
         <div id="preview">
@@ -131,7 +142,7 @@
       ['border', 'Bordas'],
       ['hover', 'Passar o mouse'],
     ];
-    const draft = { background: '#12141a', surface: '#1a1d27', surface2: '#232736', text: '#eef0f6', textDim: '#9aa3b2', accent: '#7c5cff', accent2: '#22d3ee', border: '#2c3040', hover: '#2a2f42' };
+    const draft = { background: '#12141a', surface: '#1a1d27', surface2: '#232736', text: '#eef0f6', textDim: '#9aa3b2', accent: '#7c5cff', accent2: '#22d3ee', border: '#2c3040', hover: '#2a2f42', backgroundImage: null };
 
     function setStatus(msg, isErr) {
       const st = $('status');
@@ -169,6 +180,11 @@
       }
     }
 
+    function hexToRgba(hex, alpha) {
+      const n = parseInt(String(hex || '#000000').slice(1), 16) || 0;
+      return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
+    }
+
     function updatePreview() {
       const p = $('preview');
       p.style.background = draft.background;
@@ -187,11 +203,112 @@
       $('pv-card').style.border = '1px solid ' + draft.border;
       $('pv-card').style.color = draft.text;
       $('pv-btn').style.background = 'linear-gradient(135deg, ' + draft.accent + ', ' + draft.accent2 + ')';
+      // Imagem de fundo na prévia: aparece no corpo (nova guia) e, com um
+      // véu da cor de fundo, no topo (abas + navegação) — igual ao navegador.
+      const pvBody = $('pv-body');
+      const pvTabs = p.querySelector('.pv-tabs');
+      const pvNav = $('pv-nav');
+      if (draft.backgroundImage) {
+        pvBody.style.backgroundImage = 'linear-gradient(' + hexToRgba(draft.background, 0.25) + ', ' + hexToRgba(draft.background, 0.45) + '), url(' + draft.backgroundImage + ')';
+        pvBody.style.backgroundSize = 'cover';
+        pvBody.style.backgroundPosition = 'center';
+        const topBg = 'linear-gradient(' + hexToRgba(draft.background, 0.78) + ', ' + hexToRgba(draft.background, 0.78) + '), url(' + draft.backgroundImage + ')';
+        pvTabs.style.backgroundImage = topBg;
+        pvTabs.style.backgroundSize = 'cover';
+        pvTabs.style.backgroundPosition = 'center top';
+        pvNav.style.backgroundImage = topBg;
+        pvNav.style.backgroundSize = 'cover';
+        pvNav.style.backgroundPosition = 'center top';
+        $('pv-tab1').style.background = 'transparent';
+        $('pv-tab2').style.background = 'transparent';
+      } else {
+        pvBody.style.backgroundImage = '';
+        pvTabs.style.backgroundImage = '';
+        pvNav.style.backgroundImage = '';
+      }
     }
+
+    // Imagem de fundo do tema: lê o arquivo, reduz (máx. 1920×1080) e
+    // comprime para JPEG (~0.8) no canvas, para o tema continuar leve.
+    // Se ainda ficar grande demais, tenta menor até caber (~1,2 MB).
+    async function processThemeImage(file) {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+        r.readAsDataURL(file);
+      });
+      const img = await new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => reject(new Error('Formato de imagem não suportado.'));
+        im.src = dataUrl;
+      });
+      const attempts = [[1920, 1080, 0.8], [1280, 720, 0.75], [960, 540, 0.7]];
+      for (let i = 0; i < attempts.length; i++) {
+        const [maxW, maxH, quality] = attempts[i];
+        const scale = Math.min(1, maxW / img.naturalWidth, maxH / img.naturalHeight);
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx2d = canvas.getContext('2d');
+        ctx2d.fillStyle = draft.background; // achata transparência com a cor de fundo
+        ctx2d.fillRect(0, 0, w, h);
+        ctx2d.drawImage(img, 0, 0, w, h);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+        if (!blob) continue;
+        const outUrl = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = () => reject(new Error('Não foi possível processar a imagem.'));
+          r.readAsDataURL(blob);
+        });
+        if (outUrl.length <= 1200000 || i === attempts.length - 1) {
+          return { dataUrl: outUrl, width: w, height: h, bytes: blob.size };
+        }
+      }
+      throw new Error('Não foi possível comprimir a imagem o suficiente.');
+    }
+
+    $('btn-image').addEventListener('click', () => $('f-image').click());
+    $('f-image').addEventListener('change', async () => {
+      const file = $('f-image').files[0];
+      if (!file) return;
+      setStatus('Processando imagem...');
+      try {
+        const processed = await processThemeImage(file);
+        draft.backgroundImage = processed.dataUrl;
+        $('image-thumb').src = processed.dataUrl;
+        $('image-thumb').style.display = 'block';
+        $('btn-image-remove').style.display = '';
+        $('image-info').textContent = file.name + ' → ' + processed.width + '×' + processed.height + ' • ' + Math.round(processed.bytes / 1024) + ' KB';
+        setStatus('Imagem pronta ✓');
+        updatePreview();
+      } catch (err) {
+        setStatus('Não foi possível usar essa imagem: ' + err.message, true);
+      }
+      $('f-image').value = '';
+    });
+    $('btn-image-remove').addEventListener('click', () => {
+      draft.backgroundImage = null;
+      $('image-thumb').style.display = 'none';
+      $('btn-image-remove').style.display = 'none';
+      $('image-info').textContent = '';
+      updatePreview();
+    });
 
     function themeCard(theme) {
       const card = document.createElement('div');
       card.className = 'card' + (theme.id === currentId ? ' current' : '');
+      const parts = [];
+      if (theme.backgroundImage) {
+        const thumb = document.createElement('div');
+        thumb.style.cssText = 'height:64px;border-radius:10px;background-image:url(' + theme.backgroundImage + ');background-size:cover;background-position:center;';
+        thumb.title = 'Tema com imagem de fundo';
+        parts.push(thumb);
+      }
       const sw = document.createElement('div');
       sw.className = 'swatches';
       for (const key of ['background', 'surface', 'text', 'accent', 'accent2']) {
@@ -247,7 +364,7 @@
         });
         btns.append(exp, del);
       }
-      card.append(sw, grad, name, desc, author, btns);
+      card.append(...parts, sw, grad, name, desc, author, btns);
       return card;
     }
 
@@ -272,14 +389,18 @@
     }
 
     function draftTheme() {
-      return {
+      // backgroundImage fica fora de colors (não é cor).
+      const { backgroundImage, ...colors } = draft;
+      const theme = {
         id: slugify($('f-name').value),
         name: $('f-name').value.trim(),
         author: $('f-author').value.trim() || 'Você',
         description: $('f-desc').value.trim(),
         light: $('f-light').checked,
-        colors: { ...draft },
+        colors,
       };
+      if (backgroundImage) theme.backgroundImage = backgroundImage;
+      return theme;
     }
 
     $('btn-save').addEventListener('click', async () => {

@@ -14,6 +14,17 @@
                 radial-gradient(900px 500px at 90% 110%, #0a3a4a 0%, transparent 55%),
                 var(--bg, #12141a);
   }
+  /* Tema com imagem de fundo (v1.0.2): a imagem cobre a nova guia, com um
+     véu escuro (tema escuro) ou claro (tema claro) por cima para o relógio,
+     a saudação e a busca continuarem legíveis. */
+  body.has-theme-image {
+    background-image: linear-gradient(rgba(10,12,18,.32), rgba(10,12,18,.48)), var(--theme-image);
+    background-size: cover; background-position: center; background-color: var(--bg, #12141a);
+  }
+  body.has-theme-image.light {
+    background-image: linear-gradient(rgba(255,255,255,.38), rgba(255,255,255,.50)), var(--theme-image);
+    background-size: cover; background-position: center; background-color: var(--bg, #f2f3f7);
+  }
   #clock { font-size: 64px; font-weight: 200; letter-spacing: 2px; line-height: 1; }
   #date { font-size: 17px; color: var(--text-dim, #9aa3b2); }
   #greeting { font-size: 22px; font-weight: 600; }

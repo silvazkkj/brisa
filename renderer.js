@@ -31,30 +31,10 @@ function displayUrl(url) {
 }
 
 function render() {
-  // Abas
-  tabsEl.innerHTML = '';
-  for (const tab of state.tabs) {
-    const el = document.createElement('div');
-    el.className = 'tab' + (tab.id === state.activeTabId ? ' active' : '');
-    el.setAttribute('role', 'tab');
-    el.title = tab.title + (tab.url ? '\n' + displayUrl(tab.url) : '');
-    const icon = document.createElement('span');
-    icon.className = 'tab-icon';
-    icon.textContent = tab.loading ? '◌' : '🌐';
-    if (tab.loading) icon.classList.add('tab-spinner');
-    const title = document.createElement('span');
-    title.className = 'tab-title';
-    title.textContent = tab.title || 'Nova guia';
-    const close = document.createElement('button');
-    close.className = 'tab-close';
-    close.textContent = '×';
-    close.title = 'Fechar guia';
-    close.addEventListener('click', (e) => { e.stopPropagation(); api.closeTab(tab.id); });
-    el.append(icon, title, close);
-    el.addEventListener('click', () => api.activateTab(tab.id));
-    el.addEventListener('auxclick', (e) => { if (e.button === 1) api.closeTab(tab.id); });
-    tabsEl.appendChild(el);
-  }
+  // Abas: reutiliza os elementos existentes e atualiza só o que mudou
+  // (fluidez v1.0.2 — antes, cada evento recriava a faixa inteira com
+  // innerHTML='', o que travava a interface a cada bloqueio de anúncio).
+  renderTabs();
 
   // Barra de endereço e botões
   const tab = activeTab();
@@ -73,6 +53,59 @@ function render() {
   $('btn-back').disabled = !(tab && tab.canGoBack);
   $('btn-forward').disabled = !(tab && tab.canGoForward);
 
+  updateBlockedBadge();
+
+  const isBookmarked = !!(tab && tab.url && /^https?:\/\//.test(tab.url) && bookmarks.some((b) => b.url === tab.url));
+  $('btn-bookmark').textContent = isBookmarked ? '★' : '☆';
+  $('btn-bookmark').classList.toggle('bookmarked', isBookmarked);
+  $('btn-bookmark').disabled = !(tab && tab.url && /^https?:\/\//.test(tab.url));
+
+  $('private-badge').classList.toggle('hidden', !state.isPrivate);
+  document.title = tab ? `${tab.title} — Brisa` : 'Brisa';
+}
+
+// Elementos das abas reutilizados entre renders (chave = id da aba).
+const tabEls = new Map(); // tabId -> { el, icon, title }
+function renderTabs() {
+  const seen = new Set();
+  for (const tab of state.tabs) {
+    seen.add(tab.id);
+    let rec = tabEls.get(tab.id);
+    if (!rec) {
+      const el = document.createElement('div');
+      el.setAttribute('role', 'tab');
+      const icon = document.createElement('span');
+      icon.className = 'tab-icon';
+      const title = document.createElement('span');
+      title.className = 'tab-title';
+      const close = document.createElement('button');
+      close.className = 'tab-close';
+      close.textContent = '×';
+      close.title = 'Fechar guia';
+      close.addEventListener('click', (e) => { e.stopPropagation(); api.closeTab(tab.id); });
+      el.append(icon, title, close);
+      el.addEventListener('click', () => api.activateTab(tab.id));
+      el.addEventListener('auxclick', (e) => { if (e.button === 1) api.closeTab(tab.id); });
+      rec = { el, icon, title };
+      tabEls.set(tab.id, rec);
+    }
+    rec.el.className = 'tab' + (tab.id === state.activeTabId ? ' active' : '');
+    rec.el.title = tab.title + (tab.url ? '\n' + displayUrl(tab.url) : '');
+    rec.icon.textContent = tab.loading ? '◌' : '🌐';
+    rec.icon.classList.toggle('tab-spinner', !!tab.loading);
+    const titleText = tab.title || 'Nova guia';
+    if (rec.title.textContent !== titleText) rec.title.textContent = titleText;
+    tabsEl.appendChild(rec.el); // mantém a ordem; mover um nó já no lugar não recria nada
+  }
+  for (const [id, rec] of [...tabEls]) {
+    if (!seen.has(id)) { rec.el.remove(); tabEls.delete(id); }
+  }
+}
+
+// Atualiza só o contador do escudo (o evento 'tab-blocked' chega a cada
+// anúncio bloqueado — antes, cada um recriava a faixa de abas inteira).
+function updateBlockedBadge() {
+  const tab = activeTab();
   const badge = $('blocked-count');
   const count = tab ? tab.blockedCount || 0 : 0;
   badge.textContent = count > 99 ? '99+' : String(count);
@@ -86,14 +119,6 @@ function render() {
     : tab && tab.adblockDisabledForSite
       ? 'Bloqueador DESATIVADO neste site — clique para reativar'
       : `Bloqueador de anúncios — ${count} item(ns) bloqueado(s) nesta página`;
-
-  const isBookmarked = !!(tab && tab.url && /^https?:\/\//.test(tab.url) && bookmarks.some((b) => b.url === tab.url));
-  $('btn-bookmark').textContent = isBookmarked ? '★' : '☆';
-  $('btn-bookmark').classList.toggle('bookmarked', isBookmarked);
-  $('btn-bookmark').disabled = !(tab && tab.url && /^https?:\/\//.test(tab.url));
-
-  $('private-badge').classList.toggle('hidden', !state.isPrivate);
-  document.title = tab ? `${tab.title} — Brisa` : 'Brisa';
 }
 
 async function refreshBookmarks() {
@@ -159,7 +184,10 @@ api.onTabsUpdate((data) => {
 });
 api.onBlocked((data) => {
   const tab = state.tabs.find((t) => t.id === data.tabId);
-  if (tab) { tab.blockedCount = data.count; render(); }
+  if (!tab) return;
+  tab.blockedCount = data.count;
+  // Só o selo do escudo muda — não recria a faixa de abas (fluidez v1.0.2).
+  if (tab.id === state.activeTabId) updateBlockedBadge();
 });
 api.onBookmarksUpdated((items) => { bookmarks = items || []; render(); });
 api.onSettingsChanged((data) => {

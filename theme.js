@@ -32,6 +32,17 @@
     if (theme.colors.accent && theme.colors.accent2) {
       root.style.setProperty('--gradient', 'linear-gradient(135deg, ' + theme.colors.accent + ', ' + theme.colors.accent2 + ')');
     }
+    // Imagem de fundo do tema (opcional, v1.0.2): fica na variável
+    // --theme-image e na classe has-theme-image. Só a nova guia e a barra
+    // de ferramentas usam essa variável — as outras páginas internas
+    // continuam com o fundo sólido do tema, para o texto ficar legível.
+    if (theme.backgroundImage) {
+      root.style.setProperty('--theme-image', 'url("' + theme.backgroundImage + '")');
+      if (document.body) document.body.classList.add('has-theme-image');
+    } else {
+      root.style.removeProperty('--theme-image');
+      if (document.body) document.body.classList.remove('has-theme-image');
+    }
     if (document.body) document.body.classList.toggle('light', theme.light === true);
     root.setAttribute('data-theme-id', theme.id || '');
   }

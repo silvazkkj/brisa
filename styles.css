@@ -52,7 +52,10 @@ button:disabled { opacity: 0.35; cursor: default; background: none; }
 .bar-btn.primary { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; }
 .bar-btn:disabled { opacity: .5; cursor: default; }
 
-#tabstrip { height: 40px; display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 0; -webkit-app-region: drag; }
+#tabstrip { height: 40px; display: flex; align-items: flex-end; gap: 4px; padding: 6px 140px 0 8px; -webkit-app-region: drag; }
+/* Espaço à direita (140px) reservado para os botões minimizar/maximizar/
+   fechar do overlay do Windows (3 × 46 px), para as abas e o botão + não
+   ficarem por baixo deles. A faixa é a área para arrastar a janela. */
 #tabs { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; flex: 0 1 auto; min-width: 0; scrollbar-width: none; -webkit-app-region: no-drag; }
 #tabs::-webkit-scrollbar { display: none; }
 
@@ -135,3 +138,19 @@ body.light .nav-btn { color: #5f6368; }
 body.light .nav-btn:hover { color: #202124; }
 body.light #address-wrap { background: #f1f3f4; border: none; border-radius: 24px; }
 body.light #address-wrap:focus-within { border: none; box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.35); }
+
+/* ---------- Tema com imagem de fundo (v1.0.2) ----------
+   A imagem aparece no topo (faixa de abas + barra de endereço) com um véu
+   da cor do tema por cima, para as abas e os botões continuarem legíveis.
+   A aba ativa fica levemente translúcida para a imagem aparecer. A nova
+   guia usa a imagem cheia (regras em newtab.html). Sem imagem, nada muda. */
+body.has-theme-image #toolbar {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 78%, transparent), color-mix(in srgb, var(--bg) 78%, transparent)),
+    var(--theme-image);
+  background-size: cover;
+  background-position: center top;
+}
+body.has-theme-image #tabstrip { background: transparent; }
+body.has-theme-image .tab.active { background: color-mix(in srgb, var(--bg) 82%, transparent); }
+body.has-theme-image .tab:hover { background: color-mix(in srgb, var(--bg-2) 70%, transparent); }
