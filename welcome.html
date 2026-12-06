@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bem-vindo ao Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 24px; font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--text, #eef0f6);
+    background: radial-gradient(1000px 500px at 20% -10%, #2a1e63 0%, transparent 60%),
+                radial-gradient(900px 500px at 90% 110%, #0a3a4a 0%, transparent 55%),
+                var(--bg, #12141a);
+  }
+  .card { width: min(460px, 94vw); text-align: center; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 20px; padding: 36px 30px; }
+  .logo { font-size: 56px; }
+  h1 { font-size: 26px; margin: 10px 0 6px; }
+  p.sub { color: var(--text-dim, #9aa3b2); font-size: 14.5px; line-height: 1.6; margin-bottom: 24px; }
+  label { display: block; font-size: 15px; font-weight: 600; margin-bottom: 10px; text-align: left; }
+  input { width: 100%; background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); border-radius: 12px; padding: 13px 15px; font-size: 16px; font-family: inherit; outline: none; }
+  input:focus { border-color: var(--accent, #7c5cff); box-shadow: 0 0 0 3px rgba(124,92,255,.25); }
+  .hint { font-size: 12.5px; color: var(--text-dim, #9aa3b2); margin-top: 8px; text-align: left; }
+  .btn { width: 100%; margin-top: 20px; background: var(--gradient, linear-gradient(135deg, #7c5cff, #22d3ee)); color: #fff; border: none; border-radius: 12px; padding: 13px; font-size: 15.5px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); }
+  .skip { display: inline-block; margin-top: 14px; background: none; border: none; color: var(--text-dim, #9aa3b2); font-size: 13.5px; cursor: pointer; font-family: inherit; text-decoration: underline; }
+  .skip:hover { color: var(--text, #eef0f6); }
+  .hidden { display: none; }
+  #sync-status { font-size: 13.5px; color: var(--text-dim, #9aa3b2); margin-top: 14px; min-height: 18px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <div class="card" id="step-name">
+    <div class="logo">🌬️</div>
+    <h1>Bem-vindo ao Brisa</h1>
+    <p class="sub">Seu navegador leve, bonito e seguro — com bloqueador de anúncios embutido (desligado por padrão; ligue quando quiser no escudo 🛡️).</p>
+
+    <form id="welcome-form">
+      <label for="name-input">Como você quer ser chamado?</label>
+      <input id="name-input" type="text" placeholder="Digite seu nome" autocomplete="off" maxlength="40" autofocus>
+      <div class="hint">Opcional — usamos só para te cumprimentar na nova guia. Você pode mudar depois em Configurações.</div>
+      <button class="btn" type="submit" id="btn-continue">Continuar</button>
+    </form>
+    <button class="skip" id="btn-skip">Pular por enquanto</button>
+  </div>
+
+  <div class="card hidden" id="step-sync">
+    <div class="logo">☁️</div>
+    <h1>Quer sincronizar seu histórico com o Google?</h1>
+    <p class="sub">Opcional — fazemos backup do seu histórico e dos seus favoritos no seu Google Drive, para restaurar em outro computador. <b>Não é o Chrome Sync</b> (ele só existe no Chrome oficial): aqui é backup pelo Google Drive.</p>
+
+    <button class="btn" id="btn-google">Entrar com Google</button>
+    <button class="btn ghost" id="btn-skip-sync">Agora não</button>
+    <div id="sync-status"></div>
+  </div>
+
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    const $ = (id) => document.getElementById(id);
+
+    async function finishName(name) {
+      const btn = $('btn-continue');
+      btn.disabled = true;
+      if (api) {
+        await api.setSettings({ userName: (name || '').trim(), welcomeSeen: true });
+        // Passo 2 (opcional): sincronizar com o Google.
+        $('step-name').classList.add('hidden');
+        $('step-sync').classList.remove('hidden');
+      }
+      btn.disabled = false;
+    }
+
+    async function goNewtab() {
+      if (api) await api.navigateActive('brisa://newtab');
+    }
+
+    $('welcome-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      finishName($('name-input').value);
+    });
+    $('btn-skip').addEventListener('click', () => finishName(''));
+    $('btn-skip-sync').addEventListener('click', goNewtab);
+    $('btn-google').addEventListener('click', async () => {
+      const btn = $('btn-google');
+      const status = $('sync-status');
+      btn.disabled = true;
+      status.textContent = 'Abrindo o login do Google no navegador...';
+      const res = await api.googleSignIn();
+      btn.disabled = false;
+      if (res && res.ok) {
+        status.textContent = 'Conectado' + (res.email ? ' como ' + res.email : '') + ' ✓ Abrindo o navegador...';
+        setTimeout(goNewtab, 900);
+      } else if (res && res.error === 'config-pending') {
+        status.textContent = 'A sincronização com o Google ainda não foi configurada neste aplicativo. Você pode continuar sem ela e entrar depois em Configurações.';
+      } else if (res && res.error === 'cancelado') {
+        status.textContent = 'Login cancelado. Você pode continuar sem sincronizar.';
+      } else {
+        status.textContent = 'Não foi possível entrar com o Google: ' + ((res && res.error) || 'erro desconhecido');
+      }
+    });
+  </script>
+</body>
+</html>

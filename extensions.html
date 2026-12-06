@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Loja de Extensões — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 40px 24px; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 26px; margin-bottom: 6px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 20px; }
+  .notice { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-left: 4px solid var(--accent, #7c5cff); border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 1.6; margin-bottom: 24px; }
+  .notice b { color: var(--text, #eef0f6); }
+  h2 { font-size: 17px; margin: 26px 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .card { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .card .ico { font-size: 28px; }
+  .card h3 { font-size: 15.5px; }
+  .card p { font-size: 13px; color: var(--text-dim, #9aa3b2); line-height: 1.55; flex: 1; }
+  .card .meta { font-size: 12px; color: var(--text-dim, #9aa3b2); }
+  .btn { background: var(--gradient, linear-gradient(135deg, #7c5cff, #22d3ee)); color: #fff; border: none; border-radius: 10px; padding: 9px 16px; font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.ghost { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); }
+  .btn.danger { background: #3a2027; color: #ff8a8a; border: 1px solid #7f2d2d; }
+  .btn.small { padding: 6px 12px; font-size: 12.5px; }
+  .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .link { background: none; border: none; color: var(--accent-2, #22d3ee); font-size: 12.5px; cursor: pointer; padding: 0; font-family: inherit; text-align: left; }
+  .installed { display: flex; flex-direction: column; gap: 10px; }
+  .inst { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .inst .info { flex: 1; min-width: 180px; }
+  .inst .info b { font-size: 14.5px; }
+  .inst .info span { display: block; font-size: 12.5px; color: var(--text-dim, #9aa3b2); margin-top: 2px; }
+  .switch { position: relative; width: 44px; height: 24px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: #3a3f55; border-radius: 20px; cursor: pointer; transition: .2s; }
+  .slider:before { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + .slider { background: var(--accent, #7c5cff); }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+  .empty { color: var(--text-dim, #9aa3b2); font-size: 13.5px; padding: 8px 0; }
+  #status { font-size: 13.5px; min-height: 20px; margin-top: 18px; color: var(--success, #34d399); }
+  #status.err { color: var(--danger, #ff5c5c); }
+  .manual { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .manual p { font-size: 13px; color: var(--text-dim, #9aa3b2); line-height: 1.55; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🧩 Loja de Extensões</h1>
+    <p class="sub">Deixe o Brisa ainda mais poderoso — instale com um clique.</p>
+
+    <div class="notice">
+      🛡️ <b>O Brisa tem bloqueador de anúncios embutido</b> (EasyList + EasyPrivacy),
+      mas ele vem <b>desligado por padrão</b> — ligue com um clique no escudo 🛡️ da
+      barra de endereço ou em Configurações. Se preferir um bloqueador com mais
+      recursos e filtros, o <b>uBlock Origin</b> abaixo é uma ótima opção.
+    </div>
+
+    <h2>✅ Extensões instaladas</h2>
+    <div class="installed" id="installed-list"><div class="empty">Carregando...</div></div>
+
+    <h2>🛍️ Catálogo</h2>
+    <div class="grid" id="catalog-grid"></div>
+
+    <h2>📂 Instalar manualmente</h2>
+    <div class="manual">
+      <p>Tem o arquivo de uma extensão? Você pode instalar um arquivo <b>.crx</b> baixado
+      da Chrome Web Store ou carregar uma extensão descompactada (pasta com <b>manifest.json</b>).</p>
+      <div class="row-btns">
+        <button class="btn ghost" id="btn-file">Instalar arquivo .crx...</button>
+        <button class="btn ghost" id="btn-folder">Carregar extensão descompactada...</button>
+      </div>
+    </div>
+
+    <div id="status"></div>
+  </div>
+
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    const $ = (id) => document.getElementById(id);
+    let catalog = [];
+
+    function setStatus(msg, isErr) {
+      const st = $('status');
+      st.textContent = msg || '';
+      st.classList.toggle('err', !!isErr);
+    }
+
+    function renderInstalled(items) {
+      const list = $('installed-list');
+      if (!items.length) {
+        list.innerHTML = '<div class="empty">Nenhuma extensão instalada ainda. Escolha uma no catálogo abaixo.</div>';
+        return;
+      }
+      list.innerHTML = '';
+      for (const ext of items) {
+        const row = document.createElement('div');
+        row.className = 'inst';
+        const info = document.createElement('div');
+        info.className = 'info';
+        const name = document.createElement('b');
+        name.textContent = ext.name || ext.id;
+        const meta = document.createElement('span');
+        meta.textContent = 'v' + (ext.version || '?') + ' • ' + (ext.source === 'store' ? 'Chrome Web Store' : ext.source === 'file' ? 'arquivo .crx' : 'pasta descompactada') + (ext.enabled ? '' : ' • desativada');
+        info.append(name, meta);
+        const label = document.createElement('label');
+        label.className = 'switch';
+        label.title = ext.enabled ? 'Desativar extensão' : 'Ativar extensão';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = !!ext.enabled;
+        input.addEventListener('change', async () => {
+          input.disabled = true;
+          const res = await api.toggleExtension(ext.id, input.checked);
+          if (!res || !res.ok) { setStatus('Não foi possível ' + (input.checked ? 'ativar' : 'desativar') + ': ' + (res && res.error), true); input.checked = !input.checked; }
+          else { setStatus(input.checked ? 'Extensão ativada ✓' : 'Extensão desativada ✓'); load(); }
+          input.disabled = false;
+        });
+        const slider = document.createElement('span');
+        slider.className = 'slider';
+        label.append(input, slider);
+        const rm = document.createElement('button');
+        rm.className = 'btn danger small';
+        rm.textContent = 'Remover';
+        rm.addEventListener('click', async () => {
+          if (!confirm('Remover "' + (ext.name || ext.id) + '" do Brisa?')) return;
+          const res = await api.removeExtension(ext.id);
+          if (!res || !res.ok) setStatus('Não foi possível remover: ' + (res && res.error), true);
+          else { setStatus('Extensão removida ✓'); load(); }
+        });
+        row.append(info, label, rm);
+        list.appendChild(row);
+      }
+    }
+
+    function renderCatalog(installedIds) {
+      const grid = $('catalog-grid');
+      grid.innerHTML = '';
+      for (const item of catalog) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const ico = document.createElement('div');
+        ico.className = 'ico';
+        ico.textContent = item.icon || '🧩';
+        const name = document.createElement('h3');
+        name.textContent = item.name;
+        const desc = document.createElement('p');
+        desc.textContent = item.description;
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        const installed = installedIds.has(item.id);
+        btn.textContent = installed ? 'Instalada ✓' : 'Instalar';
+        btn.disabled = installed;
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = 'Instalando...';
+          setStatus('Baixando ' + item.name + ' da Chrome Web Store... Aguarde.');
+          const res = await api.installStoreExtension(item.id);
+          if (!res || !res.ok) {
+            setStatus('Não foi possível instalar ' + item.name + ': ' + (res && res.error), true);
+            btn.disabled = false;
+            btn.textContent = 'Instalar';
+          } else {
+            setStatus(item.name + ' instalada ✓ Pode ser necessário recarregar as páginas abertas.');
+            load();
+          }
+        });
+        const link = document.createElement('button');
+        link.className = 'link';
+        link.textContent = 'Ver na Chrome Web Store ↗';
+        link.addEventListener('click', () => api.openExtensionStorePage(item.id));
+        card.append(ico, name, desc, btn, link);
+        grid.appendChild(card);
+      }
+    }
+
+    async function load() {
+      if (!api) return;
+      const [catRes, listRes] = await Promise.all([api.getExtensionCatalog(), api.getExtensions()]);
+      if (catRes && catRes.ok) catalog = catRes.catalog || [];
+      const installedIds = new Set((listRes && listRes.ok ? listRes.items : []).map((e) => e.id));
+      renderInstalled(listRes && listRes.ok ? listRes.items : []);
+      renderCatalog(installedIds);
+    }
+
+    $('btn-file').addEventListener('click', async () => {
+      setStatus('Escolha um arquivo .crx...');
+      const res = await api.installExtensionFile();
+      if (!res) return;
+      if (res.ok) { setStatus((res.extension.name || 'Extensão') + ' instalada ✓'); load(); }
+      else if (res.error !== 'cancelado') setStatus('Não foi possível instalar: ' + res.error, true);
+      else setStatus('');
+    });
+
+    $('btn-folder').addEventListener('click', async () => {
+      setStatus('Escolha a pasta da extensão descompactada...');
+      const res = await api.installExtensionFolder();
+      if (!res) return;
+      if (res.ok) { setStatus((res.extension.name || 'Extensão') + ' instalada ✓'); load(); }
+      else if (res.error !== 'cancelado') setStatus('Não foi possível instalar: ' + res.error, true);
+      else setStatus('');
+    });
+
+    load();
+  </script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Site perigoso bloqueado — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 24px; font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--text, #eef0f6);
+    background: radial-gradient(900px 500px at 50% -10%, #4a1520 0%, transparent 60%),
+                var(--bg, #12141a);
+  }
+  .card { width: min(520px, 94vw); text-align: center; background: var(--bg-2, #1a1d27); border: 1px solid #7f2d2d; border-radius: 20px; padding: 36px 30px; }
+  .icon { font-size: 56px; }
+  h1 { font-size: 24px; margin: 10px 0 8px; color: #ff8a8a; }
+  p.sub { color: var(--text-dim, #9aa3b2); font-size: 14.5px; line-height: 1.6; margin-bottom: 16px; }
+  .url-box { background: var(--bg-3, #232736); border: 1px solid var(--border, #2c3040); border-radius: 10px; padding: 10px 12px; font-size: 13px; word-break: break-all; margin-bottom: 20px; color: var(--text, #eef0f6); }
+  .btn { width: 100%; background: var(--gradient, linear-gradient(135deg, #7c5cff, #22d3ee)); color: #fff; border: none; border-radius: 12px; padding: 13px; font-size: 15.5px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { background: none; color: var(--text-dim, #9aa3b2); border: 1px solid var(--border, #2c3040); margin-top: 10px; font-weight: 600; }
+  .hint { font-size: 12.5px; color: var(--text-dim, #9aa3b2); margin-top: 16px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">⛔</div>
+    <h1>Site perigoso bloqueado</h1>
+    <p class="sub">O Brisa bloqueou este site porque ele está numa lista de páginas de <b>phishing e malware</b>. Ele pode tentar roubar suas senhas ou instalar programas maliciosos.</p>
+    <div class="url-box" id="blocked-url">—</div>
+    <button class="btn" id="btn-back">← Voltar em segurança</button>
+    <button class="btn ghost" id="btn-proceed">Continuar mesmo assim (não recomendado)</button>
+    <div class="hint">A lista é atualizada todos os dias (feed público OpenPhish). Se você conhece este site e confia nele, use "Continuar mesmo assim" — o Brisa libera só nesta sessão.</div>
+  </div>
+
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.hash.slice(1));
+    const blockedUrl = params.get('url') || '';
+    $('blocked-url').textContent = blockedUrl || 'Endereço desconhecido';
+    $('btn-back').addEventListener('click', async () => {
+      if (api) await api.dangerousGoBack();
+    });
+    $('btn-proceed').addEventListener('click', async () => {
+      if (api && blockedUrl) await api.dangerousProceed(blockedUrl);
+    });
+  </script>
+</body>
+</html>

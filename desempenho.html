@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Desempenho — Brisa</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 28px 22px 40px; min-height: 100vh; }
+  body.light { background: #f2f3f7; color: #1c1e26; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  header { margin-bottom: 20px; animation: fadeIn .4s ease; }
+  h1 { font-size: 28px; background: var(--gradient, linear-gradient(135deg, #7c5cff, #22d3ee)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-top: 4px; font-size: 14px; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes popIn { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: scale(1); } }
+
+  .totals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .total-card { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 16px; padding: 16px 18px; animation: popIn .35s ease; }
+  body.light .total-card { background: #fff; border-color: #d8dbe6; }
+  .total-card .label { font-size: 12.5px; color: var(--text-dim, #9aa3b2); text-transform: uppercase; letter-spacing: .5px; }
+  .total-card .value { font-size: 30px; font-weight: 800; margin-top: 4px; }
+  .total-card .value small { font-size: 15px; font-weight: 600; color: var(--text-dim, #9aa3b2); }
+  .total-card .detail { font-size: 12.5px; color: var(--text-dim, #9aa3b2); margin-top: 2px; }
+
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .chart-card { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 16px; padding: 14px 16px; animation: popIn .35s ease; }
+  body.light .chart-card { background: #fff; border-color: #d8dbe6; }
+  .chart-card h3 { font-size: 13.5px; margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .chart-card h3 span { color: var(--text-dim, #9aa3b2); font-weight: 600; }
+  canvas { width: 100%; height: 90px; display: block; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 16px; padding: 14px 16px; margin-bottom: 16px; animation: popIn .35s ease; }
+  body.light .controls { background: #fff; border-color: #d8dbe6; }
+  .controls .grow { flex: 1; min-width: 200px; }
+  .controls h2 { font-size: 15px; }
+  .controls p { font-size: 12.5px; color: var(--text-dim, #9aa3b2); margin-top: 2px; }
+  .switch { position: relative; width: 48px; height: 26px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: #3a3f55; border-radius: 20px; cursor: pointer; transition: .2s; }
+  .slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + .slider { background: var(--accent, #7c5cff); }
+  .switch input:checked + .slider:before { transform: translateX(22px); }
+  .btn { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; border-radius: 10px; padding: 9px 16px; font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: inherit; transition: transform .15s, opacity .15s; }
+  .btn:hover { transform: translateY(-1px); }
+  .btn:active { transform: scale(.97); }
+  .btn.ghost { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); }
+  .btn:disabled { opacity: .5; cursor: default; transform: none; }
+  select { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); border-radius: 8px; padding: 8px 10px; font-size: 13.5px; font-family: inherit; }
+  body.light select { background: #fff; color: #1c1e26; border-color: #d8dbe6; }
+
+  .section-title { font-size: 15px; margin: 20px 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  .section-title span { color: var(--text-dim, #9aa3b2); font-size: 13px; font-weight: 400; }
+  .tab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .tab-card { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 16px; padding: 14px 16px; animation: popIn .3s ease; transition: border-color .2s, transform .2s, opacity .2s; }
+  body.light .tab-card { background: #fff; border-color: #d8dbe6; }
+  .tab-card:hover { transform: translateY(-2px); border-color: var(--accent, #7c5cff); }
+  .tab-card.suspended { opacity: .75; border-style: dashed; }
+  .tab-card.active-tab { border-color: var(--accent, #7c5cff); box-shadow: 0 0 0 1px var(--accent, #7c5cff); }
+  .tab-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .avatar { width: 36px; height: 36px; border-radius: 10px; background: var(--gradient, linear-gradient(135deg, #7c5cff, #22d3ee)); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 800; flex-shrink: 0; }
+  .tab-head .titles { min-width: 0; flex: 1; }
+  .tab-head .title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tab-head .host { font-size: 12px; color: var(--text-dim, #9aa3b2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 20px; background: #123524; color: #34d399; flex-shrink: 0; }
+  .badge.sleeping { background: #2c2a12; color: #facc15; }
+  .meter { height: 8px; border-radius: 6px; background: var(--bg-3, #232736); overflow: hidden; margin: 8px 0 4px; }
+  .meter > div { height: 100%; border-radius: 6px; background: var(--gradient, linear-gradient(90deg, #7c5cff, #22d3ee)); transition: width .5s ease; }
+  .meter-label { font-size: 12.5px; color: var(--text-dim, #9aa3b2); display: flex; justify-content: space-between; }
+  .meter-label b { color: var(--text, #eef0f6); }
+  .actions { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+  .mini-btn { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; font-family: inherit; transition: all .15s; }
+  .mini-btn:hover { border-color: var(--accent, #7c5cff); }
+  .mini-btn.on { background: var(--accent, #7c5cff); border-color: var(--accent, #7c5cff); color: #fff; }
+  .mini-btn:active { transform: scale(.96); }
+  .empty { text-align: center; color: var(--text-dim, #9aa3b2); padding: 30px 0; font-size: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--bg-3, #232736); border: 1px solid var(--border, #2c3040); border-radius: 20px; padding: 5px 6px 5px 12px; font-size: 13px; }
+  .chip button { background: none; border: none; color: var(--text-dim, #9aa3b2); cursor: pointer; font-size: 15px; line-height: 1; }
+  .hint { font-size: 12.5px; color: var(--text-dim, #9aa3b2); margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>⚡ Desempenho</h1>
+      <p class="sub">Memória e CPU de cada aba, ao vivo. Suspenda abas sem uso para liberar memória.</p>
+    </header>
+
+    <div class="totals">
+      <div class="total-card"><div class="label">🧠 Memória total</div><div class="value" id="total-mem">—</div><div class="detail" id="total-mem-detail">—</div></div>
+      <div class="total-card"><div class="label">💻 CPU total</div><div class="value" id="total-cpu">—</div><div class="detail" id="total-cpu-detail">—</div></div>
+      <div class="total-card"><div class="label">🗂️ Abas abertas</div><div class="value" id="total-tabs">—</div><div class="detail" id="total-tabs-detail">—</div></div>
+    </div>
+
+    <div class="charts">
+      <div class="chart-card"><h3>Memória ao vivo <span id="chart-mem-now">—</span></h3><canvas id="chart-memory"></canvas></div>
+      <div class="chart-card"><h3>CPU ao vivo <span id="chart-cpu-now">—</span></h3><canvas id="chart-cpu"></canvas></div>
+    </div>
+
+    <div class="controls">
+      <div class="grow">
+        <h2>💤 Economia de memória</h2>
+        <p>Quando ligada, abas sem uso por mais de 5 minutos "dormem" sozinhas para liberar memória. Elas voltam ao normal quando você clica nelas.</p>
+      </div>
+      <label class="switch"><input type="checkbox" id="saver-toggle"><span class="slider"></span></label>
+      <button class="btn ghost" id="suspend-all">Suspender abas inativas</button>
+    </div>
+
+    <div class="section-title">Abas <span id="tabs-count"></span></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+      <label for="sort" style="font-size:13px;color:var(--text-dim,#9aa3b2)">Ordenar por</label>
+      <select id="sort">
+        <option value="mem">Maior consumo de memória</option>
+        <option value="cpu">Maior uso de CPU</option>
+        <option value="name">Nome (A–Z)</option>
+      </select>
+    </div>
+    <div class="tab-grid" id="tab-grid"></div>
+
+    <div class="section-title">⭐ Sempre ativos</div>
+    <p class="hint">Estes sites nunca são suspensos pela economia de memória. Use o botão "Manter ativo" no cartão da aba para adicionar.</p>
+    <div class="chips" id="exceptions"></div>
+  </div>
+
+  <script src="theme.js"></script>
+  <script>
+    const api = window.brisaAPI;
+    const $ = (id) => document.getElementById(id);
+    const grid = $('tab-grid');
+    const cards = new Map(); // tabId -> elemento do cartão
+    const memHistory = [];
+    const cpuHistory = [];
+    const MAX_SAMPLES = 60;
+    let lastData = null;
+    let sortMode = 'mem';
+
+    function fmtKB(kb) {
+      if (kb >= 1024 * 1024) return (kb / (1024 * 1024)).toFixed(2) + ' GB';
+      if (kb >= 1024) return (kb / 1024).toFixed(0) + ' MB';
+      return kb + ' KB';
+    }
+    function fmtMB(kb) { return (kb / 1024).toFixed(0) + ' MB'; }
+
+    function drawChart(canvas, data, max, color1, color2) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, w, h);
+      if (data.length < 2) return;
+      const top = Math.max(max, ...data) * 1.15;
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, color1); grad.addColorStop(1, color2);
+      ctx.beginPath();
+      data.forEach((v, i) => {
+        const x = (i / (MAX_SAMPLES - 1)) * w;
+        const y = h - (v / top) * (h - 8) - 4;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = color1; ctx.lineWidth = 2; ctx.stroke();
+      ctx.lineTo(((data.length - 1) / (MAX_SAMPLES - 1)) * w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fillStyle = grad; ctx.globalAlpha = 0.35; ctx.fill(); ctx.globalAlpha = 1;
+      const last = data[data.length - 1];
+      const lx = ((data.length - 1) / (MAX_SAMPLES - 1)) * w;
+      const ly = h - (last / top) * (h - 8) - 4;
+      ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fillStyle = color1; ctx.fill();
+      ctx.beginPath(); ctx.arc(lx, ly, 7, 0, Math.PI * 2); ctx.strokeStyle = color1; ctx.globalAlpha = .4; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+
+    function hostOf(url) {
+      try { return new URL(url).hostname; } catch { return ''; }
+    }
+
+    function tabCard(tab, maxMem) {
+      const el = document.createElement('div');
+      el.className = 'tab-card' + (tab.suspended ? ' suspended' : '') + (tab.active ? ' active-tab' : '');
+      const letter = (tab.host || tab.title || '?').charAt(0).toUpperCase();
+      el.innerHTML =
+        '<div class="tab-head">' +
+          '<div class="avatar">' + letter.replace(/[<>&"]/g, '') + '</div>' +
+          '<div class="titles"><div class="title"></div><div class="host"></div></div>' +
+          '<span class="badge' + (tab.suspended ? ' sleeping' : '') + '">' + (tab.suspended ? '💤 Suspensa' : (tab.active ? '● Ativa' : 'Ativa')) + '</span>' +
+        '</div>' +
+        '<div class="meter"><div style="width:' + (maxMem > 0 ? Math.max(2, Math.round((tab.memoryKB / maxMem) * 100)) : 0) + '%"></div></div>' +
+        '<div class="meter-label"><span>Memória: <b class="mem-val"></b></span><span>CPU: <b class="cpu-val"></b></span></div>' +
+        '<div class="actions">' +
+          '<button class="mini-btn act-focus">Focar na aba</button>' +
+          (tab.suspended
+            ? '<button class="mini-btn act-restore">Reativar</button>'
+            : '<button class="mini-btn act-suspend">Suspender agora</button>') +
+          '<button class="mini-btn act-keep">Manter ativo</button>' +
+        '</div>';
+      el.querySelector('.title').textContent = tab.title || 'Nova guia';
+      el.querySelector('.host').textContent = tab.host || tab.url || '';
+      el.querySelector('.mem-val').textContent = tab.suspended ? '0 MB (suspensa)' : fmtMB(tab.memoryKB);
+      el.querySelector('.cpu-val').textContent = tab.cpu + '%';
+      el.querySelector('.act-focus').addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        await api.performanceFocus(tab.id);
+        e.target.disabled = false;
+      });
+      const suspBtn = el.querySelector('.act-suspend') || el.querySelector('.act-restore');
+      suspBtn.addEventListener('click', async (e) => {
+        e.target.disabled = true;
+        e.target.textContent = tab.suspended ? 'Reativando...' : 'Suspendendo...';
+        if (tab.suspended) await api.performanceRestore(tab.id);
+        else await api.performanceSuspend(tab.id);
+        refresh();
+      });
+      const keepBtn = el.querySelector('.act-keep');
+      const isExc = lastData && lastData.exceptions.includes(tab.host);
+      if (isExc) keepBtn.classList.add('on');
+      keepBtn.addEventListener('click', async () => {
+        if (!tab.host) return;
+        if (lastData && lastData.exceptions.includes(tab.host)) await api.performanceExceptionRemove(tab.host);
+        else await api.performanceExceptionAdd(tab.host);
+        refresh();
+      });
+      return el;
+    }
+
+    function renderExceptions(exceptions) {
+      const box = $('exceptions');
+      box.innerHTML = '';
+      if (!exceptions || exceptions.length === 0) {
+        box.innerHTML = '<span class="hint">Nenhum site na lista — todos podem ser suspensos.</span>';
+        return;
+      }
+      for (const host of exceptions) {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.textContent = host + ' ';
+        const x = document.createElement('button');
+        x.textContent = '×';
+        x.title = 'Remover';
+        x.addEventListener('click', async () => { await api.performanceExceptionRemove(host); refresh(); });
+        chip.appendChild(x);
+        box.appendChild(chip);
+      }
+    }
+
+    function sortedTabs(tabs) {
+      const list = [...tabs];
+      if (sortMode === 'cpu') list.sort((a, b) => b.cpu - a.cpu);
+      else if (sortMode === 'name') list.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+      else list.sort((a, b) => b.memoryKB - a.memoryKB);
+      return list;
+    }
+
+    async function refresh() {
+      const data = await api.performanceGet();
+      if (!data || !data.ok) return;
+      lastData = data;
+      $('total-mem').innerHTML = fmtMB(data.totalMemoryKB).replace(' MB', ' <small>MB</small>');
+      $('total-mem-detail').textContent = data.processCount + ' processos do navegador';
+      $('total-cpu').innerHTML = data.totalCpu + ' <small>%</small>';
+      $('total-cpu-detail').textContent = 'somando todos os processos';
+      const suspended = data.tabs.filter((t) => t.suspended).length;
+      $('total-tabs').textContent = data.tabs.length;
+      $('total-tabs-detail').textContent = suspended > 0 ? suspended + ' suspensa(s) — sem gastar memória' : 'nenhuma suspensa';
+      $('tabs-count').textContent = data.tabs.length + ' aba(s) · atualizando ao vivo';
+      $('saver-toggle').checked = data.memorySaver !== false;
+      memHistory.push(data.totalMemoryKB / 1024);
+      cpuHistory.push(data.totalCpu);
+      if (memHistory.length > MAX_SAMPLES) memHistory.shift();
+      if (cpuHistory.length > MAX_SAMPLES) cpuHistory.shift();
+      $('chart-mem-now').textContent = fmtMB(data.totalMemoryKB);
+      $('chart-cpu-now').textContent = data.totalCpu + '%';
+      drawChart($('chart-memory'), memHistory, Math.max(200, ...memHistory), '#7c5cff', 'rgba(124,92,255,0)');
+      drawChart($('chart-cpu'), cpuHistory, Math.max(10, ...cpuHistory), '#22d3ee', 'rgba(34,211,238,0)');
+      const maxMem = Math.max(1, ...data.tabs.map((t) => t.memoryKB));
+      const list = sortedTabs(data.tabs);
+      const seen = new Set();
+      for (const tab of list) {
+        seen.add(tab.id);
+        const old = cards.get(tab.id);
+        const fresh = tabCard(tab, maxMem);
+        if (old) grid.replaceChild(fresh, old);
+        else grid.appendChild(fresh);
+        cards.set(tab.id, fresh);
+      }
+      for (const [id, el] of [...cards]) {
+        if (!seen.has(id)) { el.remove(); cards.delete(id); }
+      }
+      if (list.length === 0) grid.innerHTML = '<div class="empty">Nenhuma aba aberta.</div>';
+      renderExceptions(data.exceptions);
+    }
+
+    $('sort').addEventListener('change', (e) => { sortMode = e.target.value; cards.clear(); grid.innerHTML = ''; refresh(); });
+    $('saver-toggle').addEventListener('change', async (e) => {
+      await api.performanceSaverSet(e.target.checked);
+      refresh();
+    });
+    $('suspend-all').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = 'Suspendendo...';
+      await api.performanceSuspendAll();
+      e.target.disabled = false;
+      e.target.textContent = 'Suspender abas inativas';
+      refresh();
+    });
+
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>

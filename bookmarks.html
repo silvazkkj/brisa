@@ -3,21 +3,21 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Favoritos — Navegador</title>
+<title>Favoritos — Brisa</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; padding: 36px 24px; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 36px 24px; }
   .wrap { max-width: 720px; margin: 0 auto; }
   h1 { font-size: 24px; margin-bottom: 4px; }
-  p.sub { color: #9aa3b2; margin-bottom: 20px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 20px; }
   #list { display: flex; flex-direction: column; gap: 4px; }
-  .item { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 10px; background: #1a1d27; border: 1px solid #2c3040; cursor: pointer; }
-  .item:hover { background: #232736; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 10px; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); cursor: pointer; }
+  .item:hover { background: var(--bg-3, #232736); }
   .item .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .u { color: #9aa3b2; font-size: 12.5px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .rm { background: none; border: none; color: #9aa3b2; font-size: 16px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
-  .item .rm:hover { color: #ff5c5c; background: #3a2027; }
-  .empty { color: #9aa3b2; padding: 20px 0; line-height: 1.6; }
+  .item .u { color: var(--text-dim, #9aa3b2); font-size: 12.5px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .rm { background: none; border: none; color: var(--text-dim, #9aa3b2); font-size: 16px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+  .item .rm:hover { color: var(--danger, #ff5c5c); background: #3a2027; }
+  .empty { color: var(--text-dim, #9aa3b2); padding: 20px 0; line-height: 1.6; }
 </style>
 </head>
 <body>
@@ -26,8 +26,9 @@
     <p class="sub">Seus sites salvos. Clique para abrir, ou no ✕ para remover.</p>
     <div id="list"></div>
   </div>
+  <script src="theme.js"></script>
   <script>
-    const api = window.navegadorAPI;
+    const api = window.brisaAPI;
     async function load() {
       const res = await api.getBookmarks();
       const list = document.getElementById('list');

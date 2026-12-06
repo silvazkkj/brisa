@@ -3,26 +3,26 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Downloads — Navegador</title>
+<title>Downloads — Brisa</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; padding: 36px 24px; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 36px 24px; }
   .wrap { max-width: 720px; margin: 0 auto; }
   h1 { font-size: 24px; margin-bottom: 4px; }
-  p.sub { color: #9aa3b2; margin-bottom: 20px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 20px; }
   .actions { display: flex; gap: 10px; margin-bottom: 18px; }
-  .btn { background: #232736; color: #eef0f6; border: 1px solid #2c3040; border-radius: 9px; padding: 8px 14px; font-size: 13.5px; cursor: pointer; font-family: inherit; }
-  .btn:hover { background: #2a2f42; }
+  .btn { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); border-radius: 9px; padding: 8px 14px; font-size: 13.5px; cursor: pointer; font-family: inherit; }
+  .btn:hover { background: var(--hover, #2a2f42); }
   #list { display: flex; flex-direction: column; gap: 8px; }
-  .item { padding: 12px 14px; border-radius: 12px; background: #1a1d27; border: 1px solid #2c3040; }
+  .item { padding: 12px 14px; border-radius: 12px; background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); }
   .item .top { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
   .item .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .item .state { font-size: 12.5px; color: #9aa3b2; white-space: nowrap; }
-  .item .state.done { color: #34d399; }
-  .bar { height: 6px; background: #2c3040; border-radius: 3px; margin-top: 10px; overflow: hidden; }
-  .bar i { display: block; height: 100%; background: linear-gradient(90deg, #7c5cff, #22d3ee); }
-  .item .open { margin-top: 10px; background: none; border: none; color: #22d3ee; font-size: 13px; cursor: pointer; padding: 0; font-family: inherit; }
-  .empty { color: #9aa3b2; padding: 20px 0; }
+  .item .state { font-size: 12.5px; color: var(--text-dim, #9aa3b2); white-space: nowrap; }
+  .item .state.done { color: var(--success, #34d399); }
+  .bar { height: 6px; background: var(--border, #2c3040); border-radius: 3px; margin-top: 10px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--gradient, linear-gradient(90deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); }
+  .item .open { margin-top: 10px; background: none; border: none; color: var(--accent-2, #22d3ee); font-size: 13px; cursor: pointer; padding: 0; font-family: inherit; }
+  .empty { color: var(--text-dim, #9aa3b2); padding: 20px 0; }
 </style>
 </head>
 <body>
@@ -35,8 +35,9 @@
     </div>
     <div id="list"></div>
   </div>
+  <script src="theme.js"></script>
   <script>
-    const api = window.navegadorAPI;
+    const api = window.brisaAPI;
     function fmt(bytes) {
       if (!bytes) return '';
       if (bytes < 1024) return bytes + ' B';

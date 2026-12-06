@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Navegador</title>
+<title>Brisa</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
     <!-- Linha das abas -->
     <div id="tabstrip">
       <div id="tabs" role="tablist"></div>
-      <button id="new-tab-btn" title="Nova guia (Ctrl+T)" aria-label="Nova guia">＋</button>
+      <button id="new-tab-btn" title="Nova guia (Ctrl+T)" aria-label="Nova guia">+</button>
       <div id="private-badge" class="hidden" title="Janela privada — nada é salvo">🕶️ Privada</div>
     </div>
 
@@ -37,8 +37,26 @@
         <button id="btn-menu" class="nav-btn" title="Menu">☰</button>
       </div>
     </div>
+
+    <!-- Barra de tradução (só aparece quando a página está em outro idioma) -->
+    <div id="translate-bar" class="hidden">
+      <span id="translate-text"></span>
+      <button id="translate-do" class="bar-btn primary">Traduzir</button>
+      <button id="translate-always" class="bar-btn">Sempre traduzir</button>
+      <button id="translate-no" class="bar-btn">Não, obrigado</button>
+      <button id="translate-original" class="bar-btn hidden">Mostrar original</button>
+    </div>
+
+    <!-- Aviso de atualização disponível -->
+    <div id="update-bar" class="hidden">
+      <span id="update-text"></span>
+      <button id="update-download" class="bar-btn primary">Baixar atualização</button>
+      <button id="update-install" class="bar-btn primary hidden">Reiniciar e instalar</button>
+      <button id="update-later" class="bar-btn">Depois</button>
+    </div>
   </div>
 
+  <script src="theme.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

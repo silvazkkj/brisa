@@ -3,18 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Não foi possível abrir a página — Navegador</title>
+<title>Não foi possível abrir a página — Brisa</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
   .wrap { max-width: 520px; text-align: center; }
   .ico { font-size: 56px; margin-bottom: 16px; }
   h1 { font-size: 22px; margin-bottom: 10px; }
-  p { color: #9aa3b2; line-height: 1.6; margin-bottom: 8px; }
-  #url { word-break: break-all; color: #eef0f6; }
+  p { color: var(--text-dim, #9aa3b2); line-height: 1.6; margin-bottom: 8px; }
+  #url { word-break: break-all; color: var(--text, #eef0f6); }
   .btns { display: flex; gap: 10px; justify-content: center; margin-top: 22px; }
-  button { background: linear-gradient(135deg, #7c5cff, #22d3ee); color: #fff; border: none; border-radius: 10px; padding: 11px 20px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
-  button.ghost { background: #232736; color: #eef0f6; border: 1px solid #2c3040; }
+  button { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; border-radius: 10px; padding: 11px 20px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  button.ghost { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); }
 </style>
 </head>
 <body>
@@ -29,6 +29,7 @@
       <button class="ghost" id="home">⌂ Página inicial</button>
     </div>
   </div>
+  <script src="theme.js"></script>
   <script>
     const params = new URLSearchParams(location.hash.slice(1));
     const url = params.get('url') || '';
@@ -37,11 +38,11 @@
     document.getElementById('url').textContent = url;
     document.getElementById('desc').textContent = desc ? ('Erro: ' + desc + (code ? ' (código ' + code + ')' : '')) : '';
     document.getElementById('retry').addEventListener('click', () => {
-      if (url && window.navegadorAPI) window.navegadorAPI.navigateActive(url);
+      if (url && window.brisaAPI) window.brisaAPI.navigateActive(url);
       else location.reload();
     });
     document.getElementById('home').addEventListener('click', () => {
-      if (window.navegadorAPI) window.navegadorAPI.navigateActive('navegador://newtab');
+      if (window.brisaAPI) window.brisaAPI.navigateActive('brisa://newtab');
     });
   </script>
 </body>

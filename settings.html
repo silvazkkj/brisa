@@ -3,65 +3,157 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Configurações — Navegador</title>
+<title>Configurações — Brisa</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: "Segoe UI", system-ui, sans-serif; background: #12141a; color: #eef0f6; padding: 40px 24px; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg, #12141a); color: var(--text, #eef0f6); padding: 40px 24px; }
   body.light { background: #f2f3f7; color: #1c1e26; }
   .wrap { max-width: 640px; margin: 0 auto; }
   h1 { font-size: 26px; margin-bottom: 6px; }
-  p.sub { color: #9aa3b2; margin-bottom: 28px; }
-  .card { background: #1a1d27; border: 1px solid #2c3040; border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
+  p.sub { color: var(--text-dim, #9aa3b2); margin-bottom: 28px; }
+  .card { background: var(--bg-2, #1a1d27); border: 1px solid var(--border, #2c3040); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
   body.light .card { background: #fff; border-color: #d8dbe6; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
-  .row + .row { border-top: 1px solid #2c3040; }
+  .row + .row { border-top: 1px solid var(--border, #2c3040); }
   body.light .row + .row { border-top-color: #e8eaf1; }
   .row h2 { font-size: 15px; }
-  .row p { font-size: 13px; color: #9aa3b2; margin-top: 3px; max-width: 380px; }
-  select { background: #232736; color: #eef0f6; border: 1px solid #2c3040; border-radius: 8px; padding: 8px 10px; font-size: 14px; font-family: inherit; }
+  .row p { font-size: 13px; color: var(--text-dim, #9aa3b2); margin-top: 3px; max-width: 380px; }
+  select { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); border-radius: 8px; padding: 8px 10px; font-size: 14px; font-family: inherit; }
   body.light select { background: #fff; color: #1c1e26; border-color: #d8dbe6; }
+  input[type="text"] { background: var(--bg-3, #232736); color: var(--text, #eef0f6); border: 1px solid var(--border, #2c3040); border-radius: 8px; padding: 8px 10px; font-size: 14px; font-family: inherit; width: 190px; }
+  body.light input[type="text"] { background: #fff; color: #1c1e26; border-color: #d8dbe6; }
   .switch { position: relative; width: 48px; height: 26px; flex-shrink: 0; }
   .switch input { opacity: 0; width: 0; height: 0; }
   .slider { position: absolute; inset: 0; background: #3a3f55; border-radius: 20px; cursor: pointer; transition: .2s; }
   .slider:before { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
-  .switch input:checked + .slider { background: #7c5cff; }
+  .switch input:checked + .slider { background: var(--accent, #7c5cff); }
   .switch input:checked + .slider:before { transform: translateX(22px); }
-  .btn { background: linear-gradient(135deg, #7c5cff, #22d3ee); color: #fff; border: none; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  .btn { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; border-radius: 10px; padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
   .btn.danger { background: #3a2027; color: #ff8a8a; border: 1px solid #7f2d2d; }
   .btn:disabled { opacity: .5; cursor: default; }
-  #status { font-size: 13px; color: #34d399; min-height: 18px; margin-top: 4px; }
-  .ver { color: #9aa3b2; font-size: 13px; line-height: 1.7; }
-  .ver b { color: #eef0f6; }
+  #status { font-size: 13px; color: var(--success, #34d399); min-height: 18px; margin-top: 4px; }
+  .ver { color: var(--text-dim, #9aa3b2); font-size: 13px; line-height: 1.7; }
+  .ver b { color: var(--text, #eef0f6); }
   body.light .ver b { color: #1c1e26; }
 </style>
 </head>
 <body>
   <div class="wrap">
     <h1>⚙️ Configurações</h1>
-    <p class="sub">Deixe o Navegador do seu jeito. As mudanças são aplicadas na hora.</p>
+    <p class="sub">Deixe o Brisa do seu jeito. As mudanças são aplicadas na hora.</p>
 
     <div class="card">
       <div class="row">
         <div><h2>🔍 Mecanismo de pesquisa</h2><p>Usado quando você digita algo que não é um endereço na barra.</p></div>
         <select id="engine">
+          <option value="google">Google (padrão)</option>
           <option value="duckduckgo">DuckDuckGo (privado)</option>
-          <option value="google">Google</option>
           <option value="bing">Bing</option>
           <option value="brave">Brave Search</option>
         </select>
       </div>
       <div class="row">
-        <div><h2>🎨 Tema</h2><p>Claro ou escuro para a interface do navegador.</p></div>
-        <select id="theme">
-          <option value="dark">Escuro</option>
-          <option value="light">Claro</option>
-        </select>
+        <div><h2>👤 Seu nome</h2><p>Usado na saudação da nova guia. Se apagar, a saudação aparece sem nome.</p></div>
+        <input type="text" id="username" placeholder="Seu nome" maxlength="40">
+      </div>
+      <div class="row">
+        <div><h2>🎨 Tema</h2><p>Tema atual: <b id="current-theme">Carregando...</b> — mude a cara do Brisa na Loja de Temas.</p></div>
+        <button class="btn" id="open-themes">Loja de Temas</button>
+      </div>
+      <div class="row">
+        <div><h2>🧩 Extensões</h2><p>Instale extensões da Chrome Web Store e deixe o Brisa ainda mais poderoso.</p></div>
+        <button class="btn" id="open-extensions">Loja de Extensões</button>
+      </div>
+      <div class="row">
+        <div><h2>⚡ Desempenho</h2><p>Memória e CPU de cada aba ao vivo, com economia de memória que suspende abas sem uso.</p></div>
+        <button class="btn" id="open-performance">Abrir Desempenho</button>
       </div>
     </div>
 
     <div class="card">
       <div class="row">
-        <div><h2>🛡️ Bloqueador de anúncios</h2><p>Bloqueia anúncios e rastreadores (listas EasyList e EasyPrivacy). Toque no escudo 🛡️ na barra de endereço para desativar em um site específico.</p></div>
+        <div><h2>☁️ Sincronizar pelo Google Drive</h2><p>Backup do histórico e dos favoritos na sua conta do Google, para restaurar em outro computador. Não é o Chrome Sync — isso só existe no Chrome oficial.</p></div>
+      </div>
+      <div class="row">
+        <div><p id="sync-status" style="max-width:100%">Verificando...</p></div>
+        <div style="display:flex;gap:8px;flex-shrink:0">
+          <button class="btn" id="google-signin">Entrar com Google</button>
+          <button class="btn" id="google-syncnow" style="display:none">Sincronizar agora</button>
+          <button class="btn danger" id="google-signout" style="display:none">Sair</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🌐 Tradução de páginas</h2><p>Quando uma página estiver em outro idioma, o Brisa oferece traduzir para o seu idioma.</p></div>
+        <label class="switch"><input type="checkbox" id="translateEnabled"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>Traduzir para</h2><p>Idioma de destino da tradução.</p></div>
+        <select id="translateTarget">
+          <option value="pt">Português</option>
+          <option value="en">Inglês</option>
+          <option value="es">Espanhol</option>
+          <option value="fr">Francês</option>
+          <option value="de">Alemão</option>
+          <option value="it">Italiano</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><h2>Sempre traduzir</h2><p id="always-list">Nenhum idioma configurado — use o botão "Sempre traduzir" na barra de tradução de uma página.</p></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🛡️ Segurança</h2><p>Proteção contra sites perigosos, rastreamento, downloads maliciosos e permissões por site.</p></div>
+      </div>
+      <div class="row">
+        <div><h2>⛔ Bloquear sites perigosos</h2><p>Bloqueia páginas de phishing e malware com uma lista atualizada todos os dias (OpenPhish).</p></div>
+        <label class="switch"><input type="checkbox" id="phishingBlock"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🎭 Proteção contra impressão digital</h2><p>Limita o fingerprinting por canvas e WebGL e reduz os dados de hardware expostos aos sites. Pode afetar alguns sites e jogos.</p></div>
+        <label class="switch"><input type="checkbox" id="fingerprintProtection"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🔐 DNS seguro (DoH)</h2><p>Resolve os endereços dos sites de forma criptografada (DNS over HTTPS), em vez de usar o DNS do sistema.</p></div>
+        <label class="switch"><input type="checkbox" id="dohEnabled"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>Provedor de DNS seguro</h2><p>Quem resolve os endereços quando o DNS seguro está ligado.</p></div>
+        <select id="dohProvider">
+          <option value="cloudflare">Cloudflare (1.1.1.1)</option>
+          <option value="google">Google (8.8.8.8)</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><h2>⬇️ Proteção de downloads</h2><p>Avisa antes de baixar arquivos potencialmente perigosos (executáveis .exe, .msi, .scr e outros).</p></div>
+        <label class="switch"><input type="checkbox" id="downloadProtection"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>🧹 Limpar dados ao sair</h2><p>Apaga cookies e histórico sempre que o navegador é fechado.</p></div>
+        <label class="switch"><input type="checkbox" id="clearDataOnExit"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>📷 Permissões por site</h2><p id="site-perms">Nenhum site com permissão salva.</p></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>💤 Economia de memória</h2><p>Abas sem uso por mais de 5 minutos "dormem" sozinhas para liberar memória. Elas voltam ao normal quando você clica nelas.</p></div>
+        <label class="switch"><input type="checkbox" id="memorySaver"><span class="slider"></span></label>
+      </div>
+      <div class="row">
+        <div><h2>⭐ Sempre ativos</h2><p id="saver-exceptions">Nenhum site na lista — todos podem ser suspensos.</p></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🛡️ Bloqueador de anúncios</h2><p>Vem desligado por padrão. Ligue para bloquear anúncios e rastreadores (listas EasyList e EasyPrivacy). Toque no escudo 🛡️ na barra de endereço para ligar ou desligar, em todos os sites ou só em um site.</p></div>
         <label class="switch"><input type="checkbox" id="adblock"><span class="slider"></span></label>
       </div>
       <div class="row">
@@ -71,6 +163,28 @@
       <div class="row">
         <div><h2>🍪 Bloquear cookies de terceiros</h2><p>Impede que sites de anúncios e rastreadores leiam cookies de outros sites.</p></div>
         <label class="switch"><input type="checkbox" id="blockCookies"><span class="slider"></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>⚡ Aceleração por hardware</h2><p>Usa a placa de vídeo para deixar vídeos, animações e rolagem mais lisos. Desligue se o computador tiver placa de vídeo antiga ou apresentar falhas visuais.</p></div>
+        <label class="switch"><input type="checkbox" id="hwaccel"><span class="slider"></span></label>
+      </div>
+      <div id="restart-notice" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--border, #2c3040);border-radius:10px;">
+        <span style="font-size:13.5px">É preciso reiniciar o navegador para aplicar.</span>
+        <button class="btn" id="restart-now" style="margin-left:10px">Reiniciar agora</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><h2>🔄 Atualizações</h2><p id="update-status">O Brisa verifica novas versões ao abrir e avisa quando há uma disponível.</p></div>
+        <button class="btn" id="check-updates">Verificar atualizações</button>
+      </div>
+      <div class="row">
+        <div><h2>Atualizar o Brisa automaticamente</h2><p>Baixa a nova versão em segundo plano e a instala ao reiniciar. Só funciona com o instalador; na versão portátil, use o botão de baixar da nova versão.</p></div>
+        <label class="switch"><input type="checkbox" id="autoUpdate"><span class="slider"></span></label>
       </div>
     </div>
 
@@ -87,8 +201,9 @@
     </div>
   </div>
 
+  <script src="theme.js"></script>
   <script>
-    const api = window.navegadorAPI;
+    const api = window.brisaAPI;
     const $ = (id) => document.getElementById(id);
 
     async function load() {
@@ -96,16 +211,32 @@
       if (!res || !res.ok) return;
       const s = res.settings;
       $('engine').value = s.searchEngine;
-      $('theme').value = s.theme;
+      $('username').value = s.userName || '';
       $('adblock').checked = !!s.adblock;
       $('httpsOnly').checked = !!s.httpsOnly;
       $('blockCookies').checked = !!s.blockThirdPartyCookies;
-      document.body.classList.toggle('light', s.theme === 'light');
+      $('hwaccel').checked = s.hardwareAcceleration !== false;
+      $('autoUpdate').checked = s.autoUpdate !== false;
+      $('phishingBlock').checked = s.phishingBlock !== false;
+      $('fingerprintProtection').checked = !!s.fingerprintProtection;
+      $('dohEnabled').checked = !!s.dohEnabled;
+      $('dohProvider').value = s.dohProvider || 'cloudflare';
+      $('downloadProtection').checked = s.downloadProtection !== false;
+      $('clearDataOnExit').checked = !!s.clearDataOnExit;
+      $('memorySaver').checked = s.memorySaver !== false;
+      renderSaverExceptions(s.memorySaverExceptions || []);
+      renderSitePerms(s.sitePermissions || {});
+      $('translateEnabled').checked = s.translateEnabled !== false;
+      $('translateTarget').value = s.translateTarget || 'pt';
+      renderAlwaysList(s.alwaysTranslate || []);
+      updateGoogleStatus();
       $('version').innerHTML =
-        '<b>Navegador ' + (res.version || '1.0.0') + '</b><br>' +
+        '<b>Brisa ' + (res.version || '1.0.0') + '</b><br>' +
         'Motor: Chromium atualizado (via Electron)<br>' +
-        'Bloqueador: ' + (res.blocker.loaded ? 'ativo — ' + res.blocker.lists.join(', ') : 'indisponível (' + (res.blocker.error || 'sem conexão') + ')') + '<br>' +
+        'Bloqueador: ' + (res.blocker.loaded ? ((s.adblock ? 'ligado — ' : 'desligado (motor pronto) — ') + res.blocker.lists.join(', ')) : 'indisponível (' + (res.blocker.error || 'sem conexão') + ')') + '<br>' +
         'Feito por silvazkkj 💜';
+      const t = await api.getTheme();
+      if (t && t.ok && t.current) $('current-theme').textContent = t.current.name;
     }
 
     async function save(patch, msg) {
@@ -116,8 +247,159 @@
       load();
     }
 
+    function renderAlwaysList(list) {
+      const el = $('always-list');
+      if (!list || list.length === 0) {
+        el.textContent = 'Nenhum idioma configurado — use o botão "Sempre traduzir" na barra de tradução de uma página.';
+        return;
+      }
+      el.innerHTML = '';
+      const names = { en: 'inglês', es: 'espanhol', fr: 'francês', de: 'alemão', it: 'italiano', ja: 'japonês', zh: 'chinês', ru: 'russo', ar: 'árabe', ko: 'coreano', nl: 'holandês' };
+      for (const lang of list) {
+        const chip = document.createElement('span');
+        chip.style.cssText = 'display:inline-block;background:var(--bg-3,#232736);border:1px solid var(--border,#2c3040);border-radius:20px;padding:4px 6px 4px 10px;margin:2px 4px 2px 0;font-size:13px';
+        chip.textContent = (names[lang] || lang) + ' ';
+        const x = document.createElement('button');
+        x.textContent = '×';
+        x.title = 'Remover';
+        x.style.cssText = 'background:none;border:none;color:var(--text-dim,#9aa3b2);cursor:pointer;font-size:14px';
+        x.addEventListener('click', async () => {
+          const cur = await api.getSettings();
+          const next = (cur.settings.alwaysTranslate || []).filter((l) => l !== lang);
+          save({ alwaysTranslate: next }, 'Removido da lista de sempre traduzir ✓');
+        });
+        chip.appendChild(x);
+        el.appendChild(chip);
+      }
+    }
+
+    async function updateGoogleStatus() {
+      const st = await api.googleStatus();
+      const el = $('sync-status');
+      if (!st) return;
+      if (!st.configured) {
+        el.textContent = 'A sincronização ainda não foi configurada neste aplicativo (faltam as credenciais do Google).';
+        $('google-signin').style.display = '';
+        $('google-syncnow').style.display = 'none';
+        $('google-signout').style.display = 'none';
+      } else if (st.signedIn) {
+        el.textContent = 'Conectado' + (st.email ? ' como ' + st.email : '') + ' ✓ — o backup é enviado ao seu Google Drive.';
+        $('google-signin').style.display = 'none';
+        $('google-syncnow').style.display = '';
+        $('google-signout').style.display = '';
+      } else {
+        el.textContent = 'Não conectado.';
+        $('google-signin').style.display = '';
+        $('google-syncnow').style.display = 'none';
+        $('google-signout').style.display = 'none';
+      }
+    }
+
+    $('google-signin').addEventListener('click', async () => {
+      const btn = $('google-signin');
+      btn.disabled = true;
+      $('sync-status').textContent = 'Abrindo o login do Google no navegador...';
+      const res = await api.googleSignIn();
+      btn.disabled = false;
+      if (res && res.ok) $('status').textContent = 'Conectado ao Google ✓';
+      else if (res && res.error === 'config-pending') $('sync-status').textContent = 'A sincronização com o Google ainda não foi configurada neste aplicativo (faltam as credenciais do Google).';
+      else if (res && res.error === 'cancelado') $('sync-status').textContent = 'Login cancelado.';
+      else $('sync-status').textContent = 'Não foi possível entrar: ' + ((res && res.error) || 'erro desconhecido');
+      updateGoogleStatus();
+    });
+    $('google-signout').addEventListener('click', async () => {
+      await api.googleSignOut();
+      $('status').textContent = 'Conta do Google desconectada ✓';
+      updateGoogleStatus();
+    });
+    $('google-syncnow').addEventListener('click', async () => {
+      const btn = $('google-syncnow');
+      btn.disabled = true;
+      $('sync-status').textContent = 'Enviando backup...';
+      const res = await api.googleSyncNow();
+      btn.disabled = false;
+      $('sync-status').textContent = res && res.ok ? 'Backup enviado ao Google Drive ✓' : 'Falha ao enviar: ' + ((res && res.error) || 'erro desconhecido');
+    });
+
+    $('translateEnabled').addEventListener('change', (e) => save({ translateEnabled: e.target.checked }, e.target.checked ? 'Oferta de tradução ativada ✓' : 'Oferta de tradução desativada ✓'));
+    $('translateTarget').addEventListener('change', (e) => save({ translateTarget: e.target.value }, 'Idioma de tradução alterado ✓'));
+
+    $('autoUpdate').addEventListener('change', (e) => save({ autoUpdate: e.target.checked }, e.target.checked ? 'Atualização automática ativada ✓' : 'Atualização automática desativada ✓'));
+    $('check-updates').addEventListener('click', async () => {
+      const btn = $('check-updates');
+      btn.disabled = true;
+      $('update-status').textContent = 'Verificando...';
+      const res = await api.checkUpdates();
+      btn.disabled = false;
+      if (res && res.update) $('update-status').textContent = 'Nova versão ' + res.version + ' disponível — veja o aviso no topo do navegador.';
+      else if (res && res.ok) $('update-status').textContent = 'Você já está na versão mais recente ✓';
+      else if (res && res.reason === 'no-releases') $('update-status').textContent = 'Ainda não há nenhuma versão publicada.';
+      else $('update-status').textContent = 'Não foi possível verificar agora (sem internet?). Tente mais tarde.';
+    });
+
+    $('hwaccel').addEventListener('change', (e) => {
+      save({ hardwareAcceleration: e.target.checked }, 'Preferência salva ✓');
+      $('restart-notice').style.display = 'block';
+    });
+    $('restart-now').addEventListener('click', async () => { await api.restartBrowser(); });
+
+    function renderSaverExceptions(list) {
+      const el = $('saver-exceptions');
+      if (!list || list.length === 0) {
+        el.textContent = 'Nenhum site na lista — todos podem ser suspensos.';
+        return;
+      }
+      el.innerHTML = '';
+      for (const host of list) {
+        const chip = document.createElement('span');
+        chip.style.cssText = 'display:inline-block;background:var(--bg-3,#232736);border:1px solid var(--border,#2c3040);border-radius:20px;padding:4px 6px 4px 10px;margin:2px 4px 2px 0;font-size:13px';
+        chip.textContent = host + ' ';
+        const x = document.createElement('button');
+        x.textContent = '×';
+        x.title = 'Remover';
+        x.style.cssText = 'background:none;border:none;color:var(--text-dim,#9aa3b2);cursor:pointer;font-size:14px';
+        x.addEventListener('click', async () => { await api.performanceExceptionRemove(host); load(); });
+        chip.appendChild(x);
+        el.appendChild(chip);
+      }
+    }
+
+    function renderSitePerms(perms) {
+      const el = $('site-perms');
+      const hosts = Object.keys(perms || {});
+      if (hosts.length === 0) {
+        el.textContent = 'Nenhum site com permissão salva.';
+        return;
+      }
+      el.innerHTML = '';
+      const labels = { camera: 'câmera', microphone: 'microfone', geolocation: 'localização' };
+      for (const host of hosts) {
+        const row = document.createElement('div');
+        row.style.cssText = 'margin:4px 0;font-size:13px';
+        const desc = Object.entries(perms[host]).map(([p, d]) => (labels[p] || p) + ': ' + (d === 'allow' ? 'permitido' : 'bloqueado')).join(' · ');
+        row.textContent = host + ' — ' + desc + ' ';
+        const x = document.createElement('button');
+        x.textContent = '× Esquecer';
+        x.style.cssText = 'background:none;border:none;color:var(--text-dim,#9aa3b2);cursor:pointer;font-size:12.5px;text-decoration:underline';
+        x.addEventListener('click', async () => { await api.securityPermissionRemove(host); load(); });
+        row.appendChild(x);
+        el.appendChild(row);
+      }
+    }
+
+    $('open-performance').addEventListener('click', () => api.openInternal('desempenho'));
+    $('phishingBlock').addEventListener('change', (e) => save({ phishingBlock: e.target.checked }, e.target.checked ? 'Bloqueio de sites perigosos ativado ✓' : 'Bloqueio de sites perigosos desativado ✓'));
+    $('fingerprintProtection').addEventListener('change', (e) => save({ fingerprintProtection: e.target.checked }, e.target.checked ? 'Proteção contra impressão digital ativada ✓' : 'Proteção contra impressão digital desativada ✓'));
+    $('dohEnabled').addEventListener('change', (e) => save({ dohEnabled: e.target.checked }, e.target.checked ? 'DNS seguro ativado ✓' : 'DNS seguro desativado ✓'));
+    $('dohProvider').addEventListener('change', (e) => save({ dohProvider: e.target.value }, 'Provedor de DNS seguro alterado ✓'));
+    $('downloadProtection').addEventListener('change', (e) => save({ downloadProtection: e.target.checked }, e.target.checked ? 'Proteção de downloads ativada ✓' : 'Proteção de downloads desativada ✓'));
+    $('clearDataOnExit').addEventListener('change', (e) => save({ clearDataOnExit: e.target.checked }, e.target.checked ? 'Os dados serão apagados ao sair ✓' : 'Limpeza ao sair desativada ✓'));
+    $('memorySaver').addEventListener('change', (e) => save({ memorySaver: e.target.checked }, e.target.checked ? 'Economia de memória ativada ✓' : 'Economia de memória desativada ✓'));
+
     $('engine').addEventListener('change', (e) => save({ searchEngine: e.target.value }, 'Mecanismo de pesquisa alterado ✓'));
-    $('theme').addEventListener('change', (e) => save({ theme: e.target.value }, 'Tema alterado ✓'));
+    $('username').addEventListener('change', (e) => save({ userName: e.target.value.trim() }, 'Nome atualizado ✓'));
+    $('open-themes').addEventListener('click', () => api.openInternal('themes'));
+    $('open-extensions').addEventListener('click', () => api.openInternal('extensions'));
     $('adblock').addEventListener('change', (e) => save({ adblock: e.target.checked }, e.target.checked ? 'Bloqueador ativado ✓' : 'Bloqueador desativado ✓'));
     $('httpsOnly').addEventListener('change', (e) => save({ httpsOnly: e.target.checked }, 'Modo somente-HTTPS ' + (e.target.checked ? 'ativado ✓' : 'desativado ✓')));
     $('blockCookies').addEventListener('change', (e) => save({ blockThirdPartyCookies: e.target.checked }, 'Bloqueio de cookies de terceiros ' + (e.target.checked ? 'ativado ✓' : 'desativado ✓')));

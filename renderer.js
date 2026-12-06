@@ -1,7 +1,7 @@
-/* Barra de ferramentas do Navegador — abas, endereço, favoritos e menu. */
+/* Barra de ferramentas do Brisa — abas, endereço, favoritos e menu. */
 'use strict';
 
-const api = window.navegadorAPI;
+const api = window.brisaAPI;
 
 const $ = (id) => document.getElementById(id);
 const tabsEl = $('tabs');
@@ -20,10 +20,10 @@ function displayUrl(url) {
   if (!url) return '';
   if (url.startsWith('file://')) {
     if (url.includes('newtab.html')) return '';
-    if (url.includes('settings.html')) return 'navegador://configuracoes';
-    if (url.includes('history.html')) return 'navegador://historico';
-    if (url.includes('downloads.html')) return 'navegador://downloads';
-    if (url.includes('bookmarks.html')) return 'navegador://favoritos';
+    if (url.includes('settings.html')) return 'brisa://configuracoes';
+    if (url.includes('history.html')) return 'brisa://historico';
+    if (url.includes('downloads.html')) return 'brisa://downloads';
+    if (url.includes('bookmarks.html')) return 'brisa://favoritos';
     if (url.includes('error.html')) return '';
     return url;
   }
@@ -68,7 +68,7 @@ function render() {
   $('security-icon').title = !tab || !tab.url ? 'Nova guia'
     : tab.url.startsWith('https://') ? 'Conexão segura (HTTPS)'
     : tab.url.startsWith('http://') ? 'Conexão NÃO segura — o modo somente-HTTPS tenta subir para HTTPS'
-    : 'Página interna do Navegador';
+    : 'Página interna do Brisa';
   $('loading-spinner').classList.toggle('hidden', !(tab && tab.loading));
   $('btn-back').disabled = !(tab && tab.canGoBack);
   $('btn-forward').disabled = !(tab && tab.canGoForward);
@@ -78,9 +78,14 @@ function render() {
   badge.textContent = count > 99 ? '99+' : String(count);
   badge.classList.toggle('hidden', count === 0);
   badge.classList.toggle('off', !!(tab && tab.adblockDisabledForSite));
-  $('btn-shield').title = tab && tab.adblockDisabledForSite
-    ? 'Bloqueador DESATIVADO neste site — clique para reativar'
-    : `Bloqueador de anúncios — ${count} item(ns) bloqueado(s) nesta página`;
+  const globalOff = !!(settings && settings.adblock === false);
+  const shieldBtn = $('btn-shield');
+  shieldBtn.classList.toggle('off', globalOff || !!(tab && tab.adblockDisabledForSite));
+  shieldBtn.title = globalOff
+    ? 'Bloqueador de anúncios DESATIVADO — clique para ativar'
+    : tab && tab.adblockDisabledForSite
+      ? 'Bloqueador DESATIVADO neste site — clique para reativar'
+      : `Bloqueador de anúncios — ${count} item(ns) bloqueado(s) nesta página`;
 
   const isBookmarked = !!(tab && tab.url && /^https?:\/\//.test(tab.url) && bookmarks.some((b) => b.url === tab.url));
   $('btn-bookmark').textContent = isBookmarked ? '★' : '☆';
@@ -88,7 +93,7 @@ function render() {
   $('btn-bookmark').disabled = !(tab && tab.url && /^https?:\/\//.test(tab.url));
 
   $('private-badge').classList.toggle('hidden', !state.isPrivate);
-  document.title = tab ? `${tab.title} — Navegador` : 'Navegador';
+  document.title = tab ? `${tab.title} — Brisa` : 'Brisa';
 }
 
 async function refreshBookmarks() {
@@ -99,10 +104,8 @@ async function refreshBookmarks() {
 
 async function refreshSettings() {
   const res = await api.getSettings();
-  if (res && res.ok) {
-    settings = res.settings;
-    document.body.classList.toggle('light', settings.theme === 'light');
-  }
+  if (res && res.ok) settings = res.settings;
+  // O tema (claro/escuro/personalizado) é aplicado pelo theme.js.
   render();
 }
 
@@ -159,7 +162,85 @@ api.onBlocked((data) => {
   if (tab) { tab.blockedCount = data.count; render(); }
 });
 api.onBookmarksUpdated((items) => { bookmarks = items || []; render(); });
+api.onSettingsChanged((data) => {
+  if (data && data.settings) { settings = data.settings; render(); }
+});
 api.onFocusAddress(() => addressEl.focus());
+
+// --- Barra de tradução ---
+const translateBar = $('translate-bar');
+const translateText = $('translate-text');
+const translateDo = $('translate-do');
+const translateAlways = $('translate-always');
+const translateNo = $('translate-no');
+const translateOriginal = $('translate-original');
+let translateLangName = '';
+api.onTranslateState((data) => {
+  if (!data || !data.visible) { translateBar.classList.add('hidden'); return; }
+  translateBar.classList.remove('hidden');
+  translateLangName = data.langName || data.lang || '';
+  if (data.state === 'translating') {
+    translateText.textContent = 'Traduzindo de ' + translateLangName + ' para ' + (data.targetName || 'português') + '...';
+    translateDo.classList.add('hidden');
+    translateAlways.classList.add('hidden');
+    translateNo.classList.add('hidden');
+    translateOriginal.classList.add('hidden');
+    translateDo.disabled = true;
+  } else if (data.state === 'translated') {
+    translateText.textContent = 'Página traduzida de ' + translateLangName + ' para ' + (data.targetName || 'português') + '.';
+    translateDo.classList.add('hidden');
+    translateAlways.classList.add('hidden');
+    translateNo.classList.add('hidden');
+    translateOriginal.classList.remove('hidden');
+    translateDo.disabled = false;
+  } else if (data.state === 'error') {
+    translateText.textContent = data.error || 'Não foi possível traduzir esta página.';
+    translateDo.classList.remove('hidden');
+    translateAlways.classList.add('hidden');
+    translateNo.classList.remove('hidden');
+    translateOriginal.classList.add('hidden');
+    translateDo.disabled = false;
+  } else {
+    translateText.textContent = 'Traduzir esta página de ' + translateLangName + ' para ' + (data.targetName || 'português') + '?';
+    translateDo.classList.remove('hidden');
+    translateAlways.classList.remove('hidden');
+    translateAlways.textContent = 'Sempre traduzir ' + translateLangName;
+    translateNo.classList.remove('hidden');
+    translateOriginal.classList.add('hidden');
+    translateDo.disabled = false;
+  }
+});
+translateDo.addEventListener('click', () => api.translateAction('translate'));
+translateAlways.addEventListener('click', () => api.translateAction('always'));
+translateNo.addEventListener('click', () => api.translateAction('dismiss'));
+translateOriginal.addEventListener('click', () => api.translateAction('original'));
+
+// --- Aviso de atualização ---
+const updateBar = $('update-bar');
+const updateText = $('update-text');
+const updateDownload = $('update-download');
+const updateInstall = $('update-install');
+const updateLater = $('update-later');
+api.onUpdateState((data) => {
+  if (!data || !data.visible) { updateBar.classList.add('hidden'); return; }
+  updateBar.classList.remove('hidden');
+  if (data.state === 'downloaded') {
+    updateText.textContent = 'Atualização ' + data.version + ' baixada — reinicie o navegador para instalar.';
+    updateDownload.classList.add('hidden');
+    updateInstall.classList.remove('hidden');
+  } else if (data.state === 'downloading') {
+    updateText.textContent = 'Nova versão ' + data.version + ' disponível — baixando em segundo plano...';
+    updateDownload.classList.add('hidden');
+    updateInstall.classList.add('hidden');
+  } else {
+    updateText.textContent = 'Nova versão ' + data.version + ' disponível' + (data.name ? ' — ' + data.name : '') + '.';
+    updateDownload.classList.remove('hidden');
+    updateInstall.classList.add('hidden');
+  }
+});
+updateDownload.addEventListener('click', () => api.updateAction('download'));
+updateInstall.addEventListener('click', () => api.updateAction('install'));
+updateLater.addEventListener('click', () => api.updateAction('dismiss'));
 
 // --- Inicialização ---
 (async () => {

@@ -1,16 +1,18 @@
-/* Navegador — tema escuro (padrão) e claro. Visual moderno e leve. */
+/* Brisa — tema claro (padrão, como o Chrome) e escuro. Visual moderno e leve.
+   As cores do :root são o fallback claro: a barra do topo já nasce clara
+   antes do tema ativo carregar (o theme.js aplica o tema escolhido depois). */
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg: #12141a;
-  --bg-2: #1a1d27;
-  --bg-3: #232736;
-  --text: #eef0f6;
-  --text-dim: #9aa3b2;
+  --bg: #f2f3f7;
+  --bg-2: #ffffff;
+  --bg-3: #e8eaf1;
+  --text: #1c1e26;
+  --text-dim: #5d6474;
   --accent: #7c5cff;
-  --accent-2: #22d3ee;
-  --border: #2c3040;
-  --hover: #2a2f42;
+  --accent-2: #0891b2;
+  --border: #d8dbe6;
+  --hover: #e4e7f0;
   --danger: #ff5c5c;
   --success: #34d399;
   --radius: 10px;
@@ -41,17 +43,24 @@ button:disabled { opacity: 0.35; cursor: default; background: none; }
 .hidden { display: none !important; }
 
 /* ---------- Barra de ferramentas ---------- */
-#toolbar { height: 96px; display: flex; flex-direction: column; background: linear-gradient(180deg, var(--bg-2), var(--bg)); border-bottom: 1px solid var(--border); }
+#toolbar { min-height: 96px; display: flex; flex-direction: column; background: linear-gradient(180deg, var(--bg-2), var(--bg)); border-bottom: 1px solid var(--border); }
+
+/* ---------- Barras de tradução e de atualização ---------- */
+#translate-bar, #update-bar { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--bg-2); border-top: 1px solid var(--border); font-size: 13.5px; }
+#translate-bar span, #update-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-btn { background: var(--bg-3); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; flex-shrink: 0; }
+.bar-btn.primary { background: var(--gradient, linear-gradient(135deg, var(--accent, #7c5cff), var(--accent-2, #22d3ee))); color: #fff; border: none; }
+.bar-btn:disabled { opacity: .5; cursor: default; }
 
 #tabstrip { height: 40px; display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 0; -webkit-app-region: drag; }
-#tabs { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; flex: 1; min-width: 0; scrollbar-width: none; -webkit-app-region: no-drag; }
+#tabs { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; flex: 0 1 auto; min-width: 0; scrollbar-width: none; -webkit-app-region: no-drag; }
 #tabs::-webkit-scrollbar { display: none; }
 
 .tab {
   display: flex; align-items: center; gap: 7px;
   min-width: 120px; max-width: 200px; height: 32px; padding: 0 8px 0 10px;
   background: var(--bg-3); border: 1px solid var(--border); border-bottom: none;
-  border-radius: 9px 9px 0 0; cursor: pointer; flex: 1 1 auto; white-space: nowrap;
+  border-radius: 9px 9px 0 0; cursor: pointer; flex: 0 1 200px; white-space: nowrap;
 }
 .tab.active {
   background: var(--bg);
@@ -64,9 +73,11 @@ button:disabled { opacity: 0.35; cursor: default; background: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 #new-tab-btn {
-  width: 30px; height: 30px; border-radius: 8px; font-size: 17px; line-height: 1;
-  color: var(--text-dim); flex-shrink: 0; -webkit-app-region: no-drag; align-self: center;
+  width: 32px; height: 32px; border-radius: 50%; font-size: 22px; font-weight: 500; line-height: 1;
+  color: #c7ccd8; background: var(--hover); flex-shrink: 0; -webkit-app-region: no-drag; align-self: center;
+  display: flex; align-items: center; justify-content: center;
 }
+#new-tab-btn:hover { background: #3a4058; color: #fff; }
 #private-badge {
   align-self: center; flex-shrink: 0; font-size: 11.5px; font-weight: 600;
   color: #f0abfc; background: #3b0764; border: 1px solid #7e22ce;
@@ -100,3 +111,27 @@ button:disabled { opacity: 0.35; cursor: default; background: none; }
   display: inline-flex; align-items: center; justify-content: center;
 }
 .badge.off { background: #52525b; }
+
+/* Escudo apagado quando o bloqueador está desligado (global ou neste site). */
+#btn-shield.off { opacity: .5; }
+
+/* ---------- Topo claro estilo Chrome (tema claro = padrão) ----------
+   Faixa de abas cinza-clara (#dee1e6), aba ativa branca fundida com a
+   barra de navegação, abas arredondadas sem borda e omnibox em pílula
+   cinza-clara (#f1f3f4) — igual ao Chrome. No tema escuro, o topo segue
+   escuro (regras acima, com as variáveis do tema). */
+body.light #toolbar { background: #fff; }
+body.light #tabstrip { background: #dee1e6; }
+body.light .tab {
+  background: transparent; border: none; border-radius: 8px 8px 0 0;
+  color: #202124;
+}
+body.light .tab:hover { background: #d3d6db; }
+body.light .tab.active { background: #fff; border-top: none; }
+body.light .tab .tab-close { color: #5f6368; }
+body.light #new-tab-btn { color: #202124; background: #c9cdd6; }
+body.light #new-tab-btn:hover { background: #b3b8c2; color: #202124; }
+body.light .nav-btn { color: #5f6368; }
+body.light .nav-btn:hover { color: #202124; }
+body.light #address-wrap { background: #f1f3f4; border: none; border-radius: 24px; }
+body.light #address-wrap:focus-within { border: none; box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.35); }
