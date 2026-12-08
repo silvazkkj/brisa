@@ -95,6 +95,8 @@
       if (res && res.ok) {
         status.textContent = 'Conectado' + (res.email ? ' como ' + res.email : '') + ' ✓ Abrindo o navegador...';
         setTimeout(goNewtab, 900);
+      } else if (res && res.message) {
+        status.textContent = res.message + ' Você pode continuar sem sincronizar.';
       } else if (res && res.error === 'config-pending') {
         status.textContent = 'A sincronização com o Google ainda não foi configurada neste aplicativo. Você pode continuar sem ela e entrar depois em Configurações.';
       } else if (res && res.error === 'cancelado') {

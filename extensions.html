@@ -56,6 +56,15 @@
       recursos e filtros, o <b>uBlock Origin</b> abaixo é uma ótima opção.
     </div>
 
+    <div class="notice">
+      ⚠️ <b>Limites honestos das extensões no Brisa:</b> o Brisa usa o Electron, que não
+      implementa 100% das APIs do Chrome — a maioria das extensões funciona, mas algumas
+      podem não funcionar por completo (por exemplo, as que dependem de login com conta
+      Google). <b>Extensões Manifest V2 não carregam mais</b> no Chromium atual: se a
+      extensão que você quer só existe em V2, procure a versão MV3 dela na loja. Quando
+      uma extensão falhar, o motivo aparece na lista de instaladas abaixo.
+    </div>
+
     <h2>⭐ Recomendadas para você</h2>
     <p class="sub" style="color:var(--text-dim,#9aa3b2);margin-bottom:12px">Calculadas só neste aparelho, a partir do seu uso local — nada é enviado para lugar nenhum.</p>
     <div class="grid" id="recommended-grid"><div class="empty">Carregando...</div></div>
@@ -110,8 +119,19 @@
         const name = document.createElement('b');
         name.textContent = ext.name || ext.id;
         const meta = document.createElement('span');
-        meta.textContent = 'v' + (ext.version || '?') + ' • ' + (ext.source === 'store' ? 'Chrome Web Store' : ext.source === 'file' ? 'arquivo .crx' : 'pasta descompactada') + (ext.enabled ? '' : ' • desativada');
+        const statusTxt = ext.loadError ? ' • ⚠️ falhou ao carregar'
+          : (!ext.enabled ? ' • desativada' : (ext.loaded === false ? ' • não carregada' : ''));
+        meta.textContent = 'v' + (ext.version || '?')
+          + (ext.manifestVersion ? ' • MV' + ext.manifestVersion : '')
+          + ' • ' + (ext.source === 'store' ? 'Chrome Web Store' : ext.source === 'file' ? 'arquivo .crx' : 'pasta descompactada')
+          + statusTxt;
         info.append(name, meta);
+        if (ext.loadError) {
+          const err = document.createElement('span');
+          err.style.cssText = 'color:var(--danger,#ff5c5c);line-height:1.5';
+          err.textContent = ext.loadError;
+          info.appendChild(err);
+        }
         const label = document.createElement('label');
         label.className = 'switch';
         label.title = ext.enabled ? 'Desativar extensão' : 'Ativar extensão';

@@ -122,8 +122,17 @@ function loadProfileData() {
 }
 
 // Sincronização com o Google (backup de histórico e favoritos via Google
-// Drive — NÃO é o Chrome Sync). Credenciais em google-oauth.json (ver README).
-const googleSync = new GoogleSync(userData, path.join(__dirname, 'google-oauth.json'));
+// Drive — NÃO é o Chrome Sync). Credenciais em google-oauth.json (ver README
+// e docs/guia-login-google-oauth.md). O arquivo vive no userData para
+// sobreviver às atualizações automáticas (que substituem a pasta do app); se
+// existir uma cópia junto do main.js, ela é migrada para o userData na 1ª vez.
+const googleOAuthPath = path.join(userData, 'google-oauth.json');
+try {
+  if (!fs.existsSync(googleOAuthPath) && fs.existsSync(path.join(__dirname, 'google-oauth.json'))) {
+    fs.copyFileSync(path.join(__dirname, 'google-oauth.json'), googleOAuthPath);
+  }
+} catch { /* sem credenciais: o fluxo de login explica o que falta */ }
+const googleSync = new GoogleSync(userData, googleOAuthPath);
 
 function loadJson(name, fallback, dir) {
   try {
@@ -159,7 +168,8 @@ const DEFAULT_SETTINGS = {
   autoUpdate: true, // baixar e instalar atualizações automaticamente (só vale com o instalador NSIS)
   memorySaver: true, // economia de memória: suspende abas sem uso para liberar memória
   memorySaverExceptions: [], // hosts que nunca são suspensos (sempre ativos)
-  phishingBlock: true, // anti-phishing/anti-malware (lista OpenPhish, atualizada diariamente)
+  phishingBlock: true, // anti-phishing/anti-malware (listas gratuitas OpenPhish + PhishTank + Phishunt, atualizadas diariamente; ver seção anti-phishing)
+  safeBrowsingApiKey: '', // Google Safe Browsing (Lookup API v4, opcional): cole a própria chave aqui para checar navegações contra as listas do Google; vazio = só as listas gratuitas locais (nunca invente uma chave — crie a sua no Google Cloud Console e habilite a Safe Browsing API)
   fingerprintProtection: false, // limitar fingerprinting por canvas/WebGL e reduzir dados expostos
   dohEnabled: false, // DNS seguro (DNS over HTTPS)
   dohProvider: 'cloudflare', // cloudflare | google
@@ -467,9 +477,33 @@ function extensionIdFromManifest(manifest) {
   return null;
 }
 
+// --- Suporte a Manifest: só MV3; MV2 não carrega no Chromium atual ---
+// O Chromium 139+ removeu o suporte a Manifest V2. O Electron 45 (Chromium
+// 156) herda isso: extensões MV2 falham no loadExtension com erro técnico
+// em inglês. Traduzimos para pt-BR e bloqueamos a instalação cedo, com a
+// orientação de procurar a versão MV3 na loja. Limite honesto: o Electron
+// não implementa 100% das APIs do Chrome — uma extensão MV3 pode carregar
+// e mesmo assim não funcionar por completo se depender de API não suportada
+// (ex.: login com conta Google via chrome.identity).
+const EXTENSION_MV2_MESSAGE = 'Esta extensão usa Manifest V2, que o Chromium atual não suporta mais — procure a versão MV3 dela na Chrome Web Store.';
+function checkManifestSupported(manifest) {
+  const mv = manifest && manifest.manifest_version;
+  if (mv === 3) return;
+  if (mv === 2) throw new Error(EXTENSION_MV2_MESSAGE);
+  throw new Error('Esta extensão usa um formato de manifesto muito antigo (Manifest V' + (mv || '?') + '), que o Chromium atual não suporta mais — procure uma versão atualizada dela na Chrome Web Store.');
+}
+function friendlyExtensionError(err) {
+  const msg = String((err && err.message) || err || '');
+  if (/manifest version 2/i.test(msg)) return EXTENSION_MV2_MESSAGE;
+  if (/manifest version 1/i.test(msg)) return 'Esta extensão usa Manifest V1, que o Chromium atual não suporta mais — procure uma versão atualizada dela na Chrome Web Store.';
+  if (/Failed to load extension/i.test(msg)) return 'O Chromium não conseguiu carregar esta extensão (' + (msg.length < 300 ? msg : 'verifique se os arquivos da extensão estão completos') + ').';
+  return msg;
+}
+
 // --- Instalação ---
 async function installExtensionFromDirectory(dir, { source = 'folder', storeId = null } = {}) {
   const manifest = readManifest(dir);
+  checkManifestSupported(manifest); // MV2/MV1: recusa cedo, com motivo em pt-BR
   let id = storeId || extensionIdFromManifest(manifest);
   if (!id) {
     const base = String(manifest.name || 'extensao').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'extensao';
@@ -480,7 +514,12 @@ async function installExtensionFromDirectory(dir, { source = 'folder', storeId =
   if (fs.existsSync(destDir)) fs.rmSync(destDir, { recursive: true, force: true });
   fs.mkdirSync(EXTENSIONS_DIR, { recursive: true });
   if (path.resolve(dir) !== path.resolve(destDir)) fs.cpSync(dir, destDir, { recursive: true });
-  let ext = await extSession().loadExtension(destDir);
+  let ext;
+  try {
+    ext = await extSession().loadExtension(destDir);
+  } catch (err) {
+    throw new Error(friendlyExtensionError(err));
+  }
   loadedExtensions.set(ext.id, ext);
   let finalDir = destDir;
   if (ext.id !== id) {
@@ -502,6 +541,7 @@ async function installExtensionFromDirectory(dir, { source = 'folder', storeId =
     id: ext.id,
     name: ext.name || manifest.name,
     version: ext.version || String(manifest.version || ''),
+    manifestVersion: manifest.manifest_version || null,
     source,
     path: finalDir,
     enabled: true,
@@ -607,9 +647,13 @@ async function loadInstalledExtensions() {
     try {
       const ext = await extSession().loadExtension(record.path);
       loadedExtensions.set(ext.id, ext);
+      if (record.loadError) { delete record.loadError; saveExtensionStore(); }
       console.log('[brisa] extensão carregada na inicialização:', ext.name || record.id);
     } catch (err) {
+      const friendly = friendlyExtensionError(err);
       console.warn('[brisa] falha ao carregar extensão', record.id + ':', err.message);
+      // Guarda o motivo em pt-BR para a Loja de Extensões mostrar o status.
+      if (record.loadError !== friendly) { record.loadError = friendly; saveExtensionStore(); }
     }
   }
 }
@@ -963,7 +1007,7 @@ let blockerStatus = { loaded: false, lists: [], error: null };
 async function initBlocker() {
   try {
     blocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch);
-    blockerStatus = { loaded: true, lists: ['EasyList', 'EasyPrivacy', 'uBlock filters (pré-compiladas)'], error: null };
+    blockerStatus = { loaded: true, lists: ['EasyList', 'EasyPrivacy', 'uBlock filters (pré-compiladas)'], localFallback: false, error: null };
     console.log('[brisa] bloqueador carregado (listas pré-compiladas)');
   } catch (err) {
     console.warn('[brisa] listas pré-compiladas falharam, tentando EasyList/EasyPrivacy:', err.message);
@@ -972,11 +1016,25 @@ async function initBlocker() {
         'https://easylist.to/easylist/easylist.txt',
         'https://easylist.to/easylist/easyprivacy.txt',
       ]);
-      blockerStatus = { loaded: true, lists: ['EasyList', 'EasyPrivacy'], error: null };
+      blockerStatus = { loaded: true, lists: ['EasyList', 'EasyPrivacy'], localFallback: false, error: null };
       console.log('[brisa] bloqueador carregado (EasyList + EasyPrivacy)');
     } catch (err2) {
-      blockerStatus = { loaded: false, lists: [], error: String(err2.message || err2) };
-      console.error('[brisa] bloqueador indisponível (sem internet?):', blockerStatus.error);
+      console.warn('[brisa] listas online falharam, tentando listas básicas locais:', String(err2.message || err2));
+      try {
+        const fallbackPath = path.join(__dirname, 'assets', 'adblock-fallback.txt');
+        const fallbackText = fs.readFileSync(fallbackPath, 'utf8');
+        blocker = ElectronBlocker.parse(fallbackText);
+        blockerStatus = {
+          loaded: true,
+          lists: ['Listas básicas locais — conecte-se à internet para as listas completas'],
+          localFallback: true,
+          error: null,
+        };
+        console.log('[brisa] bloqueador carregado (listas básicas locais — offline)');
+      } catch (err3) {
+        blockerStatus = { loaded: false, lists: [], localFallback: false, error: String(err2.message || err2) };
+        console.error('[brisa] bloqueador indisponível (sem internet?):', blockerStatus.error);
+      }
     }
   }
 }
@@ -1141,7 +1199,7 @@ function setupSessionBlocking(ses) {
   ipcMain.on('is-mutation-observer-enabled', (event) => blocker && blocker.onIsMutationObserverEnabled(event));
 
   // --- Pipeline principal: HTTPS-only + bloqueio de rede ---
-  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, async (details, callback) => {
     // 0) Anti-phishing/anti-malware: domínio na lista -> página de aviso (navegação)
     //    ou bloqueio silencioso (recursos dentro de uma página).
     if (settings.phishingBlock !== false) {
@@ -1150,6 +1208,15 @@ function setupSessionBlocking(ses) {
         // Cancelar a navegação gera did-fail-load (ERR_BLOCKED_BY_CLIENT),
         // e é lá que a página de aviso é carregada (ver o handler abaixo).
         return callback({ cancel: true });
+      }
+      // Google Safe Browsing (opcional): só quando o usuário colou a própria
+      // chave em Configurações, só para a navegação principal e só para hosts
+      // ainda não listados. Sem chave, este passo não existe. Falha aberta
+      // (timeout/erro = segue o pipeline normal) e o veredito é cacheado.
+      if (host && settings.safeBrowsingApiKey && details.resourceType === 'main_frame') {
+        try {
+          if (await checkSafeBrowsingThreat(details.url)) return callback({ cancel: true });
+        } catch { /* segue o pipeline normal */ }
       }
     }
     // 0b) Modo infantil (v1.0.6, lote 6): só sites liberados pelos pais.
@@ -1542,6 +1609,10 @@ function attachViewEvents(ctx, tab) {
     if (settings.forceDarkMode) applyForceDarkMode(wc, tab.url || wc.getURL()).catch(() => {});
     if (settings.liteMode) runInPage(wc, brisaLiteInject, !!settings.liteTextOnly).catch(() => {});
     if (settings.autoplayBlocker !== false) runInPage(wc, brisaAutoplayBlock).catch(() => {});
+    // Anti-fingerprinting: registra o preload precoce da sessão (vale para os
+    // próximos carregamentos; o 1º carregamento após ligar usa o fallback
+    // em dom-ready abaixo). Desligar remove o registro nas próximas páginas.
+    try { applyFingerprintPreload(wc.session); } catch { /* ignora */ }
     if (!settings.fingerprintProtection) return;
     const url = tab.url || wc.getURL();
     if (isAppInternalUrl(url)) return;
@@ -1985,7 +2056,15 @@ function brisaDetectLanguage() {
   const lang = (doc && doc.lang) || '';
   const meta = document.querySelector('meta[http-equiv="content-language" i]');
   const og = document.querySelector('meta[property="og:locale"]');
-  return { lang: lang.trim(), meta: meta ? meta.content.trim() : '', og: og ? og.content.trim() : '' };
+  // Amostra do texto visível: permite adivinhar o idioma quando a página
+  // não declara `lang` nem meta/og:locale (o palpite é feito no processo
+  // principal, em guessLanguageFromText). Só texto, sem HTML.
+  let sample = '';
+  try {
+    const body = document.body;
+    if (body && body.innerText) sample = body.innerText.replace(/\s+/g, ' ').trim().slice(0, 1500);
+  } catch { /* sem amostra */ }
+  return { lang: lang.trim(), meta: meta ? meta.content.trim() : '', og: og ? og.content.trim() : '', sample };
 }
 function brisaCollectTexts() {
   if (!window.__brisaTranslate) window.__brisaTranslate = { ids: [], nodes: [], originals: {}, observer: null };
@@ -2083,29 +2162,56 @@ function runInPage(wc, fn, arg) {
   return wc.executeJavaScript(code);
 }
 
-// Traduz um único texto (string) com o Google Tradutor; se falhar, tenta o MyMemory.
+// Traduz um único texto (string) com cadeia de fallback entre serviços
+// públicos gratuitos sem chave — todos verificados como reais e sem chave:
+//   1) Google Tradutor (translate.googleapis.com), com 1 retentativa;
+//   2) MyMemory (api.mymemory.translated.net);
+//   3) LibreTranslate, instância pública de demonstração do Argos Translate
+//      (translate.argosopentech.com) — pode ser mais lenta e ter limite de
+//      uso; por isso é só o último recurso.
+// Cada tentativa tem timeout próprio (10 s): se todos falharem, a interface
+// mostra uma mensagem clara em pt-BR em vez de erro técnico. A assinatura
+// (text, from, to) e o comportamento quando funciona não mudam.
+const TRANSLATE_TIMEOUT_MS = 10000;
+const TRANSLATE_ERROR_MSG = 'Tradução indisponível no momento, tente novamente.';
 async function translateRaw(text, from, to) {
-  try {
-    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl='
-      + encodeURIComponent(from) + '&tl=' + encodeURIComponent(to) + '&dt=t&q=' + encodeURIComponent(text);
-    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
-    if (res.ok) {
-      const data = await res.json();
-      const out = (data[0] || []).map((seg) => seg[0]).join('');
-      if (out && out.trim()) return out;
-    }
-  } catch { /* tenta o próximo serviço */ }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl='
+        + encodeURIComponent(from) + '&tl=' + encodeURIComponent(to) + '&dt=t&q=' + encodeURIComponent(text);
+      const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS) });
+      if (res.ok) {
+        const data = await res.json();
+        const out = (data[0] || []).map((seg) => seg[0]).join('');
+        if (out && out.trim()) return out;
+      }
+    } catch { /* retenta uma vez, depois cai para o próximo serviço */ }
+    if (attempt === 0) await new Promise((r) => setTimeout(r, 500));
+  }
   try {
     const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text)
       + '&langpair=' + encodeURIComponent(from + '|' + to);
-    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS) });
     if (res.ok) {
       const data = await res.json();
       const out = data && data.responseData && data.responseData.translatedText;
       if (out && !/MYMEMORY WARNING/i.test(out) && out.trim()) return out;
     }
+  } catch { /* tenta o próximo serviço */ }
+  try {
+    const res = await fetch('https://translate.argosopentech.com/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q: text, source: from, target: to, format: 'text' }),
+      signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const out = data && data.translatedText;
+      if (out && out.trim()) return out;
+    }
   } catch { /* sem conexão */ }
-  throw new Error('Não foi possível traduzir. Verifique sua internet e tente novamente.');
+  throw new Error(TRANSLATE_ERROR_MSG);
 }
 async function translateBatch(texts, from, to) {
   // Tenta em bloco (textos unidos por quebra de linha); se a contagem de
@@ -2147,6 +2253,57 @@ function pushTranslateState(ctx) {
   });
 }
 
+// Palpite de idioma pelo conteúdo visível da página (quando ela não declara
+// `lang`). Heurística simples, sem rede e sem depender do idioma da interface
+// do navegador (`navigator.language` é o idioma do Brisa, não o da página):
+// 1) o alfabeto entrega alguns idiomas (cirílico -> russo, árabe -> árabe,
+//    hiragana/katakana -> japonês, hangul -> coreano, hanzi -> chinês,
+//    devanagari -> hindi); 2) para o alfabeto latino, conta palavras comuns
+// de cada idioma na amostra. Limite honesto: é um palpite — textos curtos,
+// misturados ou com poucas palavras distintivas podem errar ou não dar
+// palpite nenhum; nesse caso a página simplesmente não recebe a oferta.
+const TRANSLATE_STOPWORDS = {
+  pt: ['de', 'que', 'para', 'com', 'nao', 'mais', 'como', 'voce', 'seu', 'sua', 'tambem', 'pelo', 'pela', 'dos', 'das', 'uma', 'este', 'esta', 'isso', 'quando', 'onde', 'sobre', 'entre', 'muito', 'fazer', 'aqui', 'agora', 'ainda', 'depois', 'todos', 'tudo', 'pode', 'sao', 'ser', 'ter', 'porque'],
+  en: ['the', 'and', 'you', 'that', 'with', 'this', 'have', 'from', 'your', 'will', 'about', 'would', 'there', 'their', 'what', 'when', 'which', 'more', 'other', 'some', 'like', 'just', 'into', 'than', 'them', 'then', 'also', 'been', 'were', 'your', 'should', 'could', 'these', 'those', 'because', 'people', 'first', 'after', 'before', 'under', 'over', 'very', 'only'],
+  es: ['los', 'las', 'del', 'una', 'para', 'como', 'pero', 'sus', 'porque', 'esta', 'entre', 'cuando', 'tambien', 'hasta', 'donde', 'desde', 'todo', 'todos', 'uno', 'esto', 'otro', 'otra', 'tanto', 'mucho', 'nada', 'poco', 'ella', 'estas', 'algunos', 'nosotros', 'estoy', 'estas', 'esta', 'son', 'tiene', 'puede', 'hacer', 'aqui', 'ahora', 'despues', 'siempre', 'nunca', 'sobre', 'contra', 'usted'],
+  fr: ['les', 'des', 'est', 'dans', 'sur', 'plus', 'pour', 'avec', 'nous', 'vous', 'leur', 'etre', 'avoir', 'tres', 'aussi', 'comme', 'mais', 'quand', 'comment', 'pourquoi', 'tout', 'tous', 'toute', 'toutes', 'meme', 'bien', 'beaucoup', 'encore', 'deja', 'toujours', 'jamais', 'souvent', 'maintenant', 'sans', 'sous', 'entre', 'apres', 'avant', 'depuis', 'pendant', 'chez', 'avec', 'peut', 'faire', 'aller', 'voir'],
+  de: ['der', 'die', 'das', 'und', 'ist', 'den', 'von', 'mit', 'sich', 'des', 'auf', 'fur', 'nicht', 'eine', 'als', 'auch', 'aus', 'hat', 'dass', 'sie', 'nach', 'wird', 'bei', 'einer', 'einem', 'uber', 'einen', 'wurde', 'sein', 'aber', 'vor', 'einer', 'durch', 'mehr', 'noch', 'oder', 'wenn', 'dann', 'sehr', 'schon', 'immer', 'jetzt', 'heute', 'hier', 'ohne', 'unter', 'gegen', 'werden', 'kann', 'soll', 'muss'],
+  it: ['che', 'per', 'non', 'una', 'con', 'del', 'sono', 'delle', 'nella', 'anche', 'piu', 'molto', 'poco', 'tanto', 'sempre', 'mai', 'spesso', 'ora', 'oggi', 'ieri', 'domani', 'qui', 'senza', 'sotto', 'sopra', 'dopo', 'prima', 'durante', 'essere', 'avere', 'fare', 'andare', 'vedere', 'sapere', 'potere', 'volere', 'dire', 'dare', 'questo', 'questa', 'quello', 'come', 'quando', 'dove', 'perche'],
+  nl: ['van', 'een', 'het', 'met', 'voor', 'niet', 'zijn', 'ook', 'maar', 'door', 'naar', 'nog', 'wel', 'deze', 'dit', 'deze', 'kunnen', 'worden', 'hebben', 'heeft', 'meer', 'veel', 'heel', 'altijd', 'nooit', 'vaak', 'soms', 'vandaag', 'hier', 'daar', 'tussen', 'onder', 'boven', 'tegen', 'sinds', 'tijdens', 'over', 'onder', 'zullen', 'moeten', 'willen', 'kunnen', 'mogen'],
+};
+function guessLanguageFromText(sample) {
+  const text = String(sample || '');
+  if (text.length < 10) return null;
+  // 1) Alfabeto: conta caracteres por faixa Unicode. Um punhado de caracteres
+  // de um alfabeto próprio já é um sinal forte (ex.: 3+ ideogramas chineses).
+  const count = (re) => (text.match(re) || []).length;
+  const n = text.length;
+  if (count(/[\u0400-\u04FF]/g) > Math.max(3, n * 0.05)) return 'ru';
+  if (count(/[\u0600-\u06FF]/g) > Math.max(3, n * 0.05)) return 'ar';
+  if (count(/[\u3040-\u30FF]/g) > 0) return 'ja';
+  if (count(/[\uAC00-\uD7AF]/g) > Math.max(2, n * 0.02)) return 'ko';
+  if (count(/[\u0900-\u097F]/g) > Math.max(3, n * 0.05)) return 'hi';
+  if (count(/[\u4E00-\u9FFF]/g) > Math.max(3, n * 0.05)) return 'zh';
+  if (text.length < 40) return null;
+  // 2) Alfabeto latino: pontuação por palavras comuns (sem acento, para
+  // casar "não" com "nao", "você" com "voce" etc.).
+  const norm = text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const words = norm.split(/[^a-z]+/).filter(Boolean);
+  if (words.length < 8) return null;
+  const freq = new Map();
+  for (const w of words) freq.set(w, (freq.get(w) || 0) + 1);
+  let best = null, bestScore = 0, second = 0;
+  for (const [lang, list] of Object.entries(TRANSLATE_STOPWORDS)) {
+    let score = 0;
+    for (const w of list) score += freq.get(w) || 0;
+    if (score > bestScore) { second = bestScore; bestScore = score; best = lang; }
+    else if (score > second) { second = score; }
+  }
+  // Exige pelo menos 3 ocorrências e vantagem clara sobre o 2º colocado.
+  if (!best || bestScore < 3 || bestScore <= second) return null;
+  return best;
+}
+
 async function detectPageLanguage(ctx, tab) {
   tab.translate = { lang: null, state: 'none' };
   if (!settings.translateEnabled) return;
@@ -2158,7 +2315,10 @@ async function detectPageLanguage(ctx, tab) {
     detected = await runInPage(tab.view.webContents, brisaDetectLanguage);
   } catch { return; }
   if (!detected) return;
-  const code = langBase(detected.lang || detected.meta || detected.og);
+  // Ordem: atributo `lang` > meta/og:locale > palpite pelo conteúdo visível.
+  // Páginas sem `lang` agora também recebem a oferta quando o palpite é firme.
+  let code = langBase(detected.lang || detected.meta || detected.og);
+  if (!code && detected.sample) code = guessLanguageFromText(detected.sample) || '';
   if (!code || code === langBase(settings.translateTarget)) return;
   const name = TRANSLATE_LANG_NAMES[code] || code;
   tab.translate = { lang: code, langName: name, state: 'offer' };
@@ -2407,6 +2567,14 @@ async function maybeAutoUpdate() {
 // A economia de memória, quando ligada, suspende sozinha as abas sem uso
 // por mais de 5 minutos (exceto a aba ativa, páginas do Brisa e os sites da
 // lista de exceções).
+// Preservação de estado (v1.0.8): antes de suspender, o Brisa captura os
+// valores digitados nos formulários da página (inputs, textareas, selects)
+// e a posição de rolagem, guarda em memória na aba (tab.formState) e os
+// restaura quando a aba volta, depois que a página recarrega. A captura
+// só acontece em páginas http/https comuns, é limitada (200 campos,
+// 500 ms) e nunca impede a suspensão: se falhar, a aba suspende do mesmo
+// jeito, sem o estado. Senhas, arquivos e campos ocultos (ex.: tokens)
+// nunca são capturados.
 // ---------------------------------------------------------------------------
 const MEMORY_SAVER_IDLE_MS = 5 * 60 * 1000;
 
@@ -2433,6 +2601,106 @@ function makeTabView(ctx, tab) {
   ctx.win.contentView.addChildView(view);
   attachViewEvents(ctx, tab);
   return view;
+}
+// --- Preservação de estado da aba suspensa (formulários + rolagem) ---
+const FORM_STATE_MAX_FIELDS = 200;
+const FORM_STATE_CAPTURE_TIMEOUT_MS = 500;
+const FORM_STATE_RESTORE_TIMEOUT_MS = 15000;
+
+function isFormStateCapturable(url) {
+  return /^https?:\/\//.test(url || '') && !isAppInternalUrl(url);
+}
+
+// Captura valores de formulários + rolagem da aba (best-effort, com
+// timeout curto). Devolve o estado e o guarda em tab.formState, ou null
+// se a página não permitir a captura — nunca lança.
+async function captureTabFormState(tab) {
+  if (!tab || !tab.view) return null;
+  try { if (tab.view.webContents.isDestroyed()) return null; } catch { return null; }
+  if (!isFormStateCapturable(tab.url)) return null;
+  try {
+    const state = await Promise.race([
+      runInPage(tab.view.webContents, function () {
+        try {
+          const els = [...document.querySelectorAll('input, textarea, select')].slice(0, 200);
+          const fields = [];
+          els.forEach((el, i) => {
+            const tag = (el.tagName || '').toLowerCase();
+            const type = (el.type || '').toLowerCase();
+            // Senhas, uploads e campos ocultos (ex.: tokens anti-CSRF)
+            // nunca são capturados; campos desativados não mudam nada.
+            if (type === 'password' || type === 'file' || type === 'hidden') return;
+            if (el.disabled) return;
+            fields.push({
+              key: tag + '|' + (el.name || el.id || '') + '|' + i,
+              tag,
+              value: el.value || '',
+              checked: (tag === 'input' && (type === 'checkbox' || type === 'radio')) ? !!el.checked : undefined,
+              index: i,
+            });
+          });
+          return { fields, scrollX: window.scrollX || 0, scrollY: window.scrollY || 0 };
+        } catch (e) { return null; }
+      }),
+      new Promise((resolve) => setTimeout(() => resolve(null), FORM_STATE_CAPTURE_TIMEOUT_MS)),
+    ]);
+    if (state && Array.isArray(state.fields)) { tab.formState = state; return state; }
+  } catch { /* ignora: suspende sem preservar o estado */ }
+  return null;
+}
+
+// Restaura o estado capturado depois que a página recarregada terminar
+// de carregar. Usa o estado uma só vez e ignora falhas silenciosamente.
+function restoreTabFormState(tab) {
+  if (!tab || !tab.view || !tab.formState) return;
+  const state = tab.formState;
+  tab.formState = null;
+  let wc;
+  try { wc = tab.view.webContents; if (wc.isDestroyed()) return; } catch { return; }
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    try { wc.removeListener('did-finish-load', onLoad); } catch { /* ignora */ }
+  };
+  const onLoad = () => {
+    finish();
+    runInPage(wc, function (saved) {
+      try {
+        const els = [...document.querySelectorAll('input, textarea, select')];
+        const byKey = new Map();
+        els.forEach((el, i) => {
+          const tag = (el.tagName || '').toLowerCase();
+          byKey.set(tag + '|' + (el.name || el.id || '') + '|' + i, el);
+        });
+        (saved.fields || []).forEach((f) => {
+          let el = byKey.get(f.key);
+          if (!el && typeof f.index === 'number') el = els[f.index];
+          if (!el) return;
+          try {
+            if (f.tag === 'select') el.value = f.value;
+            else if (f.checked !== undefined) el.checked = !!f.checked;
+            else el.value = f.value || '';
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          } catch { /* ignora o campo */ }
+        });
+        window.scrollTo(saved.scrollX || 0, saved.scrollY || 0);
+      } catch { /* ignora */ }
+    }, state).catch(() => {});
+  };
+  try {
+    wc.once('did-finish-load', onLoad);
+    setTimeout(finish, FORM_STATE_RESTORE_TIMEOUT_MS);
+  } catch { /* ignora */ }
+}
+
+// Suspende capturando o estado antes de destruir o renderer. A captura
+// tem timeout curto; se falhar, a suspensão acontece do mesmo jeito.
+async function suspendTabWithState(ctx, tab) {
+  if (!tab || tab.suspended || !tab.view) return suspendTab(ctx, tab);
+  await captureTabFormState(tab);
+  return suspendTab(ctx, tab);
 }
 function suspendTab(ctx, tab) {
   if (!tab || tab.suspended || !tab.view) return { ok: false, error: 'Aba já suspensa ou sem conteúdo.' };
@@ -2462,11 +2730,12 @@ function restoreTab(ctx, tab) {
   tab.suspended = false;
   tab.lastActiveAt = Date.now();
   tab.view.webContents.loadURL(tab.suspendedUrl || internalUrl('newtab')).catch(() => {});
+  restoreTabFormState(tab);
   layoutViews(ctx);
   sendTabsUpdate(ctx);
   return { ok: true };
 }
-function runMemorySaverSweep(ctx) {
+async function runMemorySaverSweep(ctx) {
   if (settings.memorySaver === false) return 0;
   let n = 0;
   for (const tab of [...ctx.tabs]) {
@@ -2475,6 +2744,10 @@ function runMemorySaverSweep(ctx) {
     if (isAppInternalUrl(tab.url)) continue;
     if (isMemorySaverException(tab.url)) continue;
     if (Date.now() - (tab.lastActiveAt || 0) < MEMORY_SAVER_IDLE_MS) continue;
+    // Captura o estado do formulário antes de destruir o renderer
+    // (só em páginas http/https; em páginas internas/arquivos a
+    // suspensão continua síncrona como antes).
+    if (isFormStateCapturable(tab.url)) await captureTabFormState(tab);
     if (suspendTab(ctx, tab).ok) n++;
   }
   return n;
@@ -2540,11 +2813,32 @@ const DANGEROUS_EXTENSIONS = new Set([
 const PERMISSION_LABELS = { camera: 'câmera', microphone: 'microfone', geolocation: 'localização' };
 
 // --- Anti-phishing / anti-malware -------------------------------------------
-// Lista de domínios maliciosos (feed público OpenPhish, sem chave, atualizado
-// diariamente) + uma lista-semente embutida. O feed gratuito do URLhaus
-// passou a exigir Auth-Key (out/2026), por isso não é usado aqui.
-// A lista-semente inclui o domínio de teste do Google Safe Browsing, para o
-// aviso poder ser verificado sem abrir um site malicioso de verdade.
+// Lista de domínios maliciosos de feeds públicos gratuitos sem chave,
+// atualizada diariamente + uma lista-semente embutida. Fontes (todas
+// verificadas como reais e gratuitas):
+//   - OpenPhish — https://openphish.com/feed.txt (URLs de phishing)
+//   - PhishTank (Cisco Talos) — http://data.phishtank.com/data/online-valid.csv
+//     (URLs verificadas e online; sem chave o download é limitado a poucos
+//     por dia — a atualização diária cabe nesse limite, e se falhar vale o cache)
+//   - Phishunt — https://phishunt.io/feed.txt (URLs de phishing, lista pequena)
+// O feed gratuito do URLhaus passou a exigir Auth-Key (out/2026), por isso
+// não é usado aqui. A lista do Phishing.Database (quase 1 milhão de domínios,
+// ~34 MB) foi avaliada e descartada: pesada demais para baixar e guardar
+// todo dia num navegador. A lista-semente inclui o domínio de teste do
+// Google Safe Browsing, para o aviso poder ser verificado sem abrir um site
+// malicioso de verdade.
+// Limites honestos: as listas só conhecem o que já foi denunciado —
+// phishing novo (zero-day) pode não estar em nenhuma delas, e um site fora
+// da lista não é garantia de segurança. O Google Safe Browsing (abaixo) é o
+// complemento em tempo real, mas só quando o usuário cola a própria chave.
+// Se todos os feeds falharem (offline), a última lista baixada continua em
+// cache no disco e segue valendo.
+const PHISHING_FEEDS = [
+  { name: 'OpenPhish', url: 'https://openphish.com/feed.txt', kind: 'urls', timeoutMs: 20000 },
+  { name: 'PhishTank', url: 'http://data.phishtank.com/data/online-valid.csv', kind: 'phishtank-csv', timeoutMs: 60000 },
+  { name: 'Phishunt', url: 'https://phishunt.io/feed.txt', kind: 'urls', timeoutMs: 20000 },
+];
+const PHISHING_MAX_HOSTS = 120000; // teto total da lista em memória/disco
 const MALICIOUS_SEED = ['testsafebrowsing.appspot.com'];
 let maliciousHosts = new Set(MALICIOUS_SEED);
 const phishingAllowlist = new Set(); // hosts liberados pelo usuário nesta sessão
@@ -2556,29 +2850,75 @@ function loadMaliciousList() {
     }
   } catch { /* sem lista salva: vale a semente */ }
 }
-async function updateMaliciousList() {
+function saveMaliciousList() {
   try {
-    const res = await fetch('https://openphish.com/feed.txt', { signal: AbortSignal.timeout(20000) });
-    if (!res.ok) return;
-    const text = await res.text();
-    const hosts = new Set();
-    for (const line of text.split('\n')) {
-      const t = line.trim();
-      if (!t) continue;
-      try { hosts.add(new URL(t).hostname.toLowerCase()); } catch { /* ignora */ }
-      if (hosts.size >= 20000) break;
+    const domains = [...maliciousHosts].filter((h) => !MALICIOUS_SEED.includes(h));
+    fs.writeFileSync(
+      path.join(userData, 'malicious-domains.json'),
+      JSON.stringify({ updatedAt: new Date().toISOString(), domains }),
+      'utf8',
+    );
+  } catch { /* sem cache em disco: vale a lista em memória */ }
+}
+// Extrai o campo N de uma linha CSV, respeitando aspas duplas. Basta para o
+// feed do PhishTank, onde a URL é o 2º campo (phish_id,url,...).
+function csvField(line, index) {
+  let field = 0, cur = '', inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') { inQuotes = !inQuotes; continue; }
+    if (ch === ',' && !inQuotes) {
+      if (field === index) return cur;
+      field++; cur = '';
+      continue;
     }
-    if (hosts.size > 10) {
-      maliciousHosts = new Set([...MALICIOUS_SEED, ...hosts]);
-      fs.writeFileSync(
-        path.join(userData, 'malicious-domains.json'),
-        JSON.stringify({ updatedAt: new Date().toISOString(), domains: [...hosts] }),
-        'utf8',
-      );
-      console.log('[brisa] lista anti-phishing atualizada:', hosts.size, 'domínios (OpenPhish)');
+    cur += ch;
+  }
+  return field === index ? cur : '';
+}
+function phishTankHostsFromCsv(text, out) {
+  for (const line of text.split('\n')) {
+    if (!line || line.startsWith('phish_id')) continue;
+    const url = csvField(line, 1).trim();
+    if (!url) continue;
+    try { out.add(new URL(url).hostname.toLowerCase()); } catch { /* ignora */ }
+    if (out.size >= PHISHING_MAX_HOSTS) break;
+  }
+}
+async function updateMaliciousList() {
+  const merged = new Set();
+  const counts = {};
+  for (const feed of PHISHING_FEEDS) {
+    try {
+      const res = await fetch(feed.url, {
+        headers: { 'User-Agent': 'Brisa/1.0 (anti-phishing; +https://github.com/silvazkkj/brisa)' },
+        signal: AbortSignal.timeout(feed.timeoutMs || 30000),
+      });
+      if (!res.ok) { console.log('[brisa] feed anti-phishing falhou:', feed.name, 'HTTP', res.status); continue; }
+      const text = await res.text();
+      const before = merged.size;
+      if (feed.kind === 'phishtank-csv') phishTankHostsFromCsv(text, merged);
+      else {
+        for (const line of text.split('\n')) {
+          const t = line.trim();
+          if (!t) continue;
+          try { merged.add(new URL(t).hostname.toLowerCase()); } catch { /* ignora */ }
+          if (merged.size >= PHISHING_MAX_HOSTS) break;
+        }
+      }
+      counts[feed.name] = merged.size - before;
+    } catch (err) {
+      console.log('[brisa] feed anti-phishing não atualizado:', feed.name, '-', err.message);
     }
-  } catch (err) {
-    console.log('[brisa] lista anti-phishing não atualizada (offline?):', err.message);
+  }
+  // Só substitui a lista em uso se o download trouxe conteúdo de verdade;
+  // feeds vazios ou offline mantêm a última lista salva (cache em disco).
+  if (merged.size > 10) {
+    maliciousHosts = new Set([...MALICIOUS_SEED, ...merged]);
+    saveMaliciousList();
+    console.log('[brisa] lista anti-phishing atualizada:', merged.size, 'domínios', JSON.stringify(counts));
+  } else {
+    console.log('[brisa] lista anti-phishing mantida (feeds vazios ou offline)');
   }
 }
 function isMaliciousHost(host) {
@@ -2589,6 +2929,66 @@ function isMaliciousHost(host) {
     if (maliciousHosts.has(parts.slice(i).join('.'))) return true;
   }
   return false;
+}
+
+// --- Google Safe Browsing (opcional, com a chave do usuário) -----------------
+// Lookup API v4: POST threatMatches:find com a chave do usuário em `?key=`.
+// A chave é do usuário (campo em Configurações, settings.safeBrowsingApiKey)
+// — o Brisa não tem chave própria e nunca inventa uma. Sem chave, nada aqui
+// é chamado e vale só a lista local acima.
+// Privacidade: a URL completa visitada é enviada ao Google nesta consulta
+// (é o modelo da Lookup API); por isso a checagem só acontece para a
+// navegação principal, só para hosts ainda não listados, e o veredito é
+// cacheado por host (1 h) — sub-recursos nunca são enviados.
+// Limites honestos: um "limpo" aqui só diz que o Google não conhecia a URL
+// naquele momento, não prova que o site é seguro; phishing novo (zero-day)
+// pode não estar em nenhuma lista. Falha aberta: erro/timeout de rede não
+// bloqueia a navegação. Chave inválida (HTTP 400/403) desliga a checagem
+// nesta sessão, sem insistir.
+const SAFE_BROWSING_URL = 'https://safebrowsing.googleapis.com/v4/threatMatches:find';
+const safeBrowsingCache = new Map(); // host -> { bad, at }
+let safeBrowsingKeyRejected = false;
+async function checkSafeBrowsingThreat(pageUrl) {
+  const key = String(settings.safeBrowsingApiKey || '').trim();
+  if (!key || safeBrowsingKeyRejected) return false;
+  const host = hostOf(pageUrl);
+  if (!host || phishingAllowlist.has(host)) return false;
+  const cached = safeBrowsingCache.get(host);
+  if (cached && Date.now() - cached.at < 60 * 60 * 1000) return cached.bad;
+  let bad = false;
+  try {
+    const res = await fetch(SAFE_BROWSING_URL + '?key=' + encodeURIComponent(key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client: { clientId: 'brisa', clientVersion: app.getVersion() },
+        threatInfo: {
+          threatTypes: ['MALWARE', 'SOCIAL_ENGINEERING', 'UNWANTED_SOFTWARE', 'POTENTIALLY_HARMFUL_APPLICATION'],
+          platformTypes: ['ANY_PLATFORM'],
+          threatEntryTypes: ['URL'],
+          threatEntries: [{ url: pageUrl }],
+        },
+      }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      bad = Array.isArray(data.matches) && data.matches.length > 0;
+    } else if (res.status === 400 || res.status === 403) {
+      safeBrowsingKeyRejected = true;
+      console.log('[brisa] Safe Browsing: chave rejeitada (HTTP ' + res.status + ') — verifique a chave em Configurações.');
+    }
+  } catch (err) {
+    console.log('[brisa] Safe Browsing indisponível (offline?):', err.message);
+  }
+  safeBrowsingCache.set(host, { bad, at: Date.now() });
+  if (bad) {
+    // Positivo: entra na lista local, então as próximas visitas (e os
+    // sub-recursos) são bloqueadas de forma síncrona, sem nova consulta.
+    maliciousHosts.add(host);
+    saveMaliciousList();
+  }
+  return bad;
 }
 function isDangerousDownload(fileName) {
   const ext = path.extname(String(fileName || '').toLowerCase());
@@ -2614,13 +3014,83 @@ function applyDohSettings() {
 }
 
 // --- Anti-fingerprinting ----------------------------------------------------
-// Esta função roda DENTRO da página (mundo principal, via executeJavaScript)
-// quando a proteção está ligada: adiciona ruído aos pixels lidos do canvas,
-// mascara o fabricante/modelo da placa de vídeo no WebGL e limita os dados
-// de hardware expostos (núcleos de CPU e memória do dispositivo).
-// Limite honesto: a injeção acontece no evento dom-ready, então scripts de
-// fingerprinting que rodam antes disso podem escapar; a proteção não é
-// perfeita, mas quebra a maioria das impressões digitais estáveis.
+// Esta função roda DENTRO da página (mundo principal) quando a proteção está
+// ligada: adiciona ruído aos pixels lidos do canvas, mascara o
+// fabricante/modelo da placa de vídeo no WebGL e limita os dados de hardware
+// expostos (núcleos de CPU e memória do dispositivo).
+// Dois caminhos de injeção (a proteção continua DESLIGADA por padrão):
+//   1) Precoce (preferido): preload da sessão (ses.registerPreloadScript,
+//      registrado por applyFingerprintPreload), que roda ANTES dos scripts da
+//      página e injeta esta função no mundo principal via
+//      webFrame.executeJavaScriptInIsolatedWorld(0) — o mesmo padrão que o
+//      preload.js já usa para geolocalização e legendas. O patch direto no
+//      preload não bastaria: com contextIsolation, o preload roda num mundo
+//      isolado e os protótipos alterados lá não afetam a página.
+//   2) Fallback em dom-ready (via executeJavaScript): cobre o 1º carregamento
+//      após ligar a proteção e qualquer sessão sem o preload registrado.
+// Limites honestos: a proteção não é perfeita — cobre canvas 2D/WebGL e os
+// dados de hardware acima, mas não outros vetores (áudio, fontes, fuso
+// horário, etc.); um site pode detectar que os valores foram alterados; e a
+// primeira página carregada logo após ligar a proteção ainda usa o caminho
+// dom-ready, então scripts muito precoces dessa página podem escapar.
+const fingerprintPreloadSessions = new Set(); // sessões com o preload registrado
+// Gera (ou atualiza) o arquivo do preload precoce no diretório de dados do
+// usuário (não versionado): o conteúdo é esta função serializada. Devolve o
+// caminho do arquivo, ou null se não foi possível escrevê-lo.
+function ensureFingerprintPreloadFile() {
+  const filePath = path.join(userData, 'fingerprint-preload.js');
+  const fnSrc = JSON.stringify('(' + brisaAntiFingerprint.toString() + ')();');
+  const content = [
+    '// Brisa — proteção anti-fingerprint precoce (gerado em tempo de execução;',
+    '// não versionado). Roda antes dos scripts da página (preload da sessão) e',
+    '// injeta o patch no MUNDO PRINCIPAL (id 0) via webFrame — o mesmo padrão',
+    '// que o preload.js usa para geolocalização e legendas. O patch direto no',
+    '// preload NÃO bastaria: com contextIsolation, o preload roda num mundo',
+    '// isolado e os protótipos alterados lá não afetam os scripts da página.',
+    '// Se isto falhar, o fallback em dom-ready (main.js) ainda aplica a proteção.',
+    "'use strict';",
+    'try {',
+    "  const { webFrame } = require('electron');",
+    '  const src = ' + fnSrc + ';',
+    "  if (location.protocol === 'http:' || location.protocol === 'https:' || location.protocol === 'file:') {",
+    '    try { webFrame.executeJavaScriptInIsolatedWorld(0, [{ code: src }]); } catch (e) { /* fallback dom-ready */ }',
+    '  }',
+    '} catch (e) { /* sem proteção precoce */ }',
+    '',
+  ].join('\n');
+  try {
+    let current = null;
+    try { current = fs.readFileSync(filePath, 'utf8'); } catch { /* ainda não existe */ }
+    if (current !== content) fs.writeFileSync(filePath, content, 'utf8');
+    return filePath;
+  } catch {
+    return null;
+  }
+}
+// Liga/desliga o preload precoce numa sessão, conforme a configuração atual.
+// Chamado no dom-ready de cada aba: a 1ª página após ligar ainda usa o
+// fallback em dom-ready; as seguintes já nascem protegidas. Desligar remove
+// o registro (as páginas já carregadas só perdem a proteção ao recarregar).
+function applyFingerprintPreload(ses) {
+  if (!ses || typeof ses.registerPreloadScript !== 'function') return;
+  if (!settings.fingerprintProtection) {
+    if (fingerprintPreloadSessions.has(ses)) {
+      try { if (typeof ses.unregisterPreloadScript === 'function') ses.unregisterPreloadScript('brisa-antifingerprint'); } catch { /* ignora */ }
+      fingerprintPreloadSessions.delete(ses);
+    }
+    return;
+  }
+  if (fingerprintPreloadSessions.has(ses)) return;
+  try {
+    const filePath = ensureFingerprintPreloadFile();
+    if (!filePath) return;
+    ses.registerPreloadScript({ id: 'brisa-antifingerprint', filePath, type: 'frame' });
+    fingerprintPreloadSessions.add(ses);
+    console.log('[brisa] preload anti-fingerprint registrado (injeção precoce)');
+  } catch (err) {
+    console.log('[brisa] preload anti-fingerprint não registrado:', err.message);
+  }
+}
 function brisaAntiFingerprint() {
   try {
     const origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
@@ -3287,82 +3757,114 @@ function buildMainMenuTemplate(ctx) {
   const menuAction = (action) => () => {
     if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send('menu-action', action);
   };
-  const header = (label) => ({ label, enabled: false });
+  // Menu reorganizado: no estilo do Chrome — itens mais usados no nível
+  // principal, grupos em submenus (sem cabeçalhos desativados, que
+  // alongavam o menu). Nenhum item foi removido; só a organização mudou.
   const template = [
-    header('Navegação'),
     { label: 'Nova guia', accelerator: 'CmdOrCtrl+T', click: () => createTab(ctx, internalUrl('newtab')) },
     { label: 'Nova janela privada', click: () => createPrivateWindow() },
+    { type: 'separator' },
     { label: '☆ Adicionar aos favoritos', accelerator: 'CmdOrCtrl+D', click: menuAction('bookmark') },
-    { label: 'Favoritos', click: () => createTab(ctx, internalUrl('bookmarks')) },
+    {
+      label: 'Favoritos',
+      submenu: [
+        { label: 'Ver favoritos', click: () => createTab(ctx, internalUrl('bookmarks')) },
+        { label: '🔖 Lista de leitura', click: () => createTab(ctx, internalUrl('readingList')) },
+        { label: '📝 Minhas notas', click: () => createTab(ctx, internalUrl('notes')) },
+        { label: '🗂 Sessões salvas', click: () => createTab(ctx, internalUrl('sessions')) },
+        { label: '📱 Abas de outros aparelhos', click: () => createTab(ctx, internalUrl('otherTabs')) },
+      ],
+    },
     { label: 'Histórico', click: () => createTab(ctx, internalUrl('history')) },
     { label: 'Downloads', click: () => createTab(ctx, internalUrl('downloads')) },
-    { label: '🔖 Lista de leitura', click: () => createTab(ctx, internalUrl('readingList')) },
-    { label: '📝 Minhas notas', click: () => createTab(ctx, internalUrl('notes')) },
-    { label: '🗂 Sessões salvas', click: () => createTab(ctx, internalUrl('sessions')) },
-    { label: '📱 Abas de outros aparelhos', click: () => createTab(ctx, internalUrl('otherTabs')) },
     { label: '👤 Trocar de perfil', click: menuAction('profile') },
     { type: 'separator' },
-    header('Privacidade e segurança'),
-    { label: '🔐 VPN', click: menuAction('vpn') },
-    { label: '⛏️ Bloqueador de mineração de cripto', type: 'checkbox', checked: settings.minerBlocker !== false, click: menuAction('toggle-miner') },
-    { label: '🛡️ Selo de segurança deste site', click: menuAction('security') },
-    { label: '🕵️ Verificar senhas vazadas', click: () => createTab(ctx, internalUrl('settings')) },
-    { label: '🍪 Cookies por site', click: () => createTab(ctx, internalUrl('cookies')) },
     {
-      label: 'Limpar dados de navegação...',
-      click: async () => {
-        await ctx.session.clearStorageData({ storages: ['cookies', 'localstorage', 'cachestorage', 'indexdb', 'serviceworkers'] });
-        await ctx.session.clearCache();
-        historyStore.items = [];
-        saveJson('history.json', historyStore);
-        dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa', message: 'Dados de navegação apagados (cookies, cache e histórico).' });
-      },
+      label: 'Privacidade e segurança',
+      submenu: [
+        { label: '🔐 VPN', click: menuAction('vpn') },
+        { label: '⛏️ Bloqueador de mineração de cripto', type: 'checkbox', checked: settings.minerBlocker !== false, click: menuAction('toggle-miner') },
+        { label: '🛡️ Selo de segurança deste site', click: menuAction('security') },
+        { label: '🕵️ Verificar senhas vazadas', click: () => createTab(ctx, internalUrl('settings')) },
+        { label: '🍪 Cookies por site', click: () => createTab(ctx, internalUrl('cookies')) },
+        { type: 'separator' },
+        {
+          label: 'Limpar dados de navegação...',
+          click: async () => {
+            await ctx.session.clearStorageData({ storages: ['cookies', 'localstorage', 'cachestorage', 'indexdb', 'serviceworkers'] });
+            await ctx.session.clearCache();
+            historyStore.items = [];
+            saveJson('history.json', historyStore);
+            dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa', message: 'Dados de navegação apagados (cookies, cache e histórico).' });
+          },
+        },
+      ],
+    },
+    {
+      label: 'Foco e bem-estar',
+      submenu: [
+        { label: '🍅 Modo de foco (Pomodoro)', click: menuAction('focus') },
+        { label: '🧒 Modo infantil', click: () => createTab(ctx, internalUrl('settings')) },
+        { label: '🪶 Modo lite (economia de dados)', type: 'checkbox', checked: !!settings.liteMode, click: menuAction('toggle-lite') },
+        { label: '🔋 Economia extrema de bateria', type: 'checkbox', checked: !!settings.extremeBatterySaver, click: menuAction('toggle-extreme-battery') },
+        { label: '🔊 Ler a página em voz alta', click: menuAction('tts') },
+        { label: '📖 Modo de leitura', click: async () => { const t = getActiveTab(ctx); if (t) { const r = await openReaderForTab(ctx, t); if (!r.ok) dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Modo de leitura', message: r.error || 'Não foi possível abrir o modo de leitura.' }); } } },
+      ],
+    },
+    {
+      label: 'Ferramentas',
+      submenu: [
+        { label: '▤ Barra lateral (WhatsApp, Instagram, música)', click: menuAction('sidebar') },
+        { label: '↕️ Abas verticais', type: 'checkbox', checked: !!settings.verticalTabs, click: menuAction('toggle-vertical-tabs') },
+        { label: '🌙 Modo escuro forçado', type: 'checkbox', checked: !!settings.forceDarkMode, click: menuAction('toggle-dark') },
+        { label: '📚 Dicionário (duplo clique numa palavra)', click: menuAction('dictionary') },
+        {
+          label: '🔐 Gerador de senha forte',
+          click: async () => {
+            const pwd = generatePassword({ length: 16, symbols: true });
+            const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Senha forte', message: 'Senha gerada:\n' + pwd.password + '\n\nEntropia: ' + Math.round(pwd.entropy) + ' bits. Use-a num formulário de cadastro — o Brisa oferece para salvá-la no gerenciador de senhas.', buttons: ['Copiar senha', 'Fechar'], defaultId: 1 });
+            if (b.response === 0) { try { require('electron').clipboard.writeText(pwd.password); } catch { /* ignora */ } }
+          },
+        },
+        {
+          label: '📷 Capturar',
+          submenu: [
+            { label: 'Com recorte e anotação', click: async () => { await startRegionCapture(ctx); } },
+            { label: 'Página visível', click: async () => { const r = await capturePageScreenshot(ctx, 'visible'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
+            { label: 'Página inteira', click: async () => { const r = await capturePageScreenshot(ctx, 'full'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura da página inteira salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
+          ],
+        },
+        {
+          label: '📱 QR code',
+          submenu: [
+            { label: 'Criar QR code desta página', click: () => { const t = getActiveTab(ctx); const url = t && t.url ? t.url : ''; createTab(ctx, internalUrl('qr') + '#' + encodeURIComponent(url)); } },
+            { label: 'Ler QR code com a câmera', click: () => createTab(ctx, internalUrl('qr')) },
+          ],
+        },
+        { label: '💬 Tradução de legendas', click: menuAction('subtitles') },
+        { label: '⬇️ Baixar vídeo desta página', click: menuAction('media') },
+        { label: '⧉ Vídeo flutuante (PiP)', click: menuAction('pip') },
+        { label: '🖼️ Pesquisar imagem no Google Lens', click: () => createTab(ctx, 'https://lens.google.com/upload') },
+        { label: '↗ Compartilhar esta página', click: menuAction('share') },
+        { label: '💼 Workspaces', click: menuAction('workspace') },
+        { label: '⬌ Dividir tela', accelerator: 'CmdOrCtrl+Shift+S', click: () => { const t = getActiveTab(ctx); if (t) toggleSplit(ctx); } },
+        { label: '🚨 Botão de pânico (esconder abas)', accelerator: 'CmdOrCtrl+Shift+P', click: () => togglePanic(ctx) },
+        { label: '🖨 Impressão limpa', click: async () => { await printClean(ctx); } },
+        { label: '📄 Salvar página como PDF', click: async () => { const t = getActiveTab(ctx); if (!t || !t.view) return; try { const data = await t.view.webContents.printToPDF({ printBackground: true, pageSize: 'A4' }); const savePath = path.join(app.getPath('downloads'), 'Brisa-pagina-' + Date.now().toString(36) + '.pdf'); fs.writeFileSync(savePath, data); } catch { /* ignora */ } } },
+      ],
+    },
+    {
+      label: 'Brisa',
+      submenu: [
+        { label: '🧩 Loja de Extensões', click: () => createTab(ctx, internalUrl('extensions')) },
+        { label: '🎨 Loja de Temas', click: () => createTab(ctx, internalUrl('themes')) },
+        { label: '⚡ Desempenho', click: () => createTab(ctx, internalUrl('desempenho')) },
+        { label: '📥 Importar do Chrome...', click: () => createTab(ctx, internalUrl('import')) },
+        { label: '☁️ Sincronização com o celular', click: () => createTab(ctx, internalUrl('settings')) },
+        { label: '🧹 Personalizar barra de ferramentas', click: () => createTab(ctx, internalUrl('settings', 'toolbar-customize')) },
+      ],
     },
     { type: 'separator' },
-    header('Foco e bem-estar'),
-    { label: '🍅 Modo de foco (Pomodoro)', click: menuAction('focus') },
-    { label: '🧒 Modo infantil', click: () => createTab(ctx, internalUrl('settings')) },
-    { label: '🪶 Modo lite (economia de dados)', type: 'checkbox', checked: !!settings.liteMode, click: menuAction('toggle-lite') },
-    { label: '🔋 Economia extrema de bateria', type: 'checkbox', checked: !!settings.extremeBatterySaver, click: menuAction('toggle-extreme-battery') },
-    { label: '🔊 Ler a página em voz alta', click: menuAction('tts') },
-    { label: '📖 Modo de leitura', click: async () => { const t = getActiveTab(ctx); if (t) { const r = await openReaderForTab(ctx, t); if (!r.ok) dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Modo de leitura', message: r.error || 'Não foi possível abrir o modo de leitura.' }); } } },
-    { type: 'separator' },
-    header('Ferramentas'),
-    { label: '▤ Barra lateral (WhatsApp, Instagram, música)', click: menuAction('sidebar') },
-    { label: '↕️ Abas verticais', type: 'checkbox', checked: !!settings.verticalTabs, click: menuAction('toggle-vertical-tabs') },
-    { label: '🌙 Modo escuro forçado', type: 'checkbox', checked: !!settings.forceDarkMode, click: menuAction('toggle-dark') },
-    { label: '📚 Dicionário (duplo clique numa palavra)', click: menuAction('dictionary') },
-    {
-      label: '🔐 Gerador de senha forte',
-      click: async () => {
-        const pwd = generatePassword({ length: 16, symbols: true });
-        const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Senha forte', message: 'Senha gerada:\n' + pwd.password + '\n\nEntropia: ' + Math.round(pwd.entropy) + ' bits. Use-a num formulário de cadastro — o Brisa oferece para salvá-la no gerenciador de senhas.', buttons: ['Copiar senha', 'Fechar'], defaultId: 1 });
-        if (b.response === 0) { try { require('electron').clipboard.writeText(pwd.password); } catch { /* ignora */ } }
-      },
-    },
-    { label: '📷 Capturar com recorte e anotação', click: async () => { await startRegionCapture(ctx); } },
-    { label: '📷 Capturar página visível', click: async () => { const r = await capturePageScreenshot(ctx, 'visible'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
-    { label: '📷 Capturar página inteira', click: async () => { const r = await capturePageScreenshot(ctx, 'full'); if (r.ok && !process.argv.includes('--smoke-test')) { const b = await dialog.showMessageBox(ctx.win, { type: 'info', title: 'Brisa — Captura salva', message: 'Captura da página inteira salva em:\n' + r.savePath, buttons: ['Mostrar na pasta', 'OK'], defaultId: 1 }); if (b.response === 0) shell.showItemInFolder(r.savePath); } else if (!r.ok) { dialog.showMessageBox(ctx.win, { type: 'error', title: 'Brisa — Captura', message: 'Não foi possível capturar: ' + (r.error || 'erro desconhecido') }); } } },
-    { label: '📱 Criar QR code desta página', click: () => { const t = getActiveTab(ctx); const url = t && t.url ? t.url : ''; createTab(ctx, internalUrl('qr') + '#' + encodeURIComponent(url)); } },
-    { label: '📷 Ler QR code com a câmera', click: () => createTab(ctx, internalUrl('qr')) },
-    { label: '💬 Tradução de legendas', click: menuAction('subtitles') },
-    { label: '⬇️ Baixar vídeo desta página', click: menuAction('media') },
-    { label: '⧉ Vídeo flutuante (PiP)', click: menuAction('pip') },
-    { label: '🖼️ Pesquisar imagem no Google Lens', click: () => createTab(ctx, 'https://lens.google.com/upload') },
-    { label: '↗ Compartilhar esta página', click: menuAction('share') },
-    { label: '💼 Workspaces', click: menuAction('workspace') },
-    { label: '⬌ Dividir tela', accelerator: 'CmdOrCtrl+Shift+S', click: () => { const t = getActiveTab(ctx); if (t) toggleSplit(ctx); } },
-    { label: '🚨 Botão de pânico (esconder abas)', accelerator: 'CmdOrCtrl+Shift+P', click: () => togglePanic(ctx) },
-    { label: '🖨 Impressão limpa', click: async () => { await printClean(ctx); } },
-    { label: '📄 Salvar página como PDF', click: async () => { const t = getActiveTab(ctx); if (!t || !t.view) return; try { const data = await t.view.webContents.printToPDF({ printBackground: true, pageSize: 'A4' }); const savePath = path.join(app.getPath('downloads'), 'Brisa-pagina-' + Date.now().toString(36) + '.pdf'); fs.writeFileSync(savePath, data); } catch { /* ignora */ } } },
-    { type: 'separator' },
-    header('Brisa'),
-    { label: '🧩 Loja de Extensões', click: () => createTab(ctx, internalUrl('extensions')) },
-    { label: '🎨 Loja de Temas', click: () => createTab(ctx, internalUrl('themes')) },
-    { label: '⚡ Desempenho', click: () => createTab(ctx, internalUrl('desempenho')) },
-    { label: '📥 Importar do Chrome...', click: () => createTab(ctx, internalUrl('import')) },
-    { label: '☁️ Sincronização com o celular', click: () => createTab(ctx, internalUrl('settings')) },
-    { label: '🧹 Personalizar barra de ferramentas', click: () => createTab(ctx, internalUrl('settings', 'toolbar-customize')) },
     { label: 'Configurações', click: () => createTab(ctx, internalUrl('settings')) },
     {
       label: 'Sobre o Brisa',
@@ -3601,6 +4103,7 @@ function registerIpc() {
       if (enabled) {
         const ext = await extSession().loadExtension(record.path);
         loadedExtensions.set(ext.id, ext);
+        if (record.loadError) delete record.loadError;
       } else {
         extSession().removeExtension(id);
         loadedExtensions.delete(id);
@@ -3609,7 +4112,9 @@ function registerIpc() {
       saveExtensionStore();
       return { ok: true };
     } catch (err) {
-      return { ok: false, error: String(err.message || err) };
+      const friendly = friendlyExtensionError(err);
+      if (enabled && record.loadError !== friendly) { record.loadError = friendly; saveExtensionStore(); }
+      return { ok: false, error: friendly };
     }
   });
   ipcMain.handle('extensions-remove', async (_e, id) => {
@@ -3700,7 +4205,7 @@ function registerIpc() {
   ipcMain.handle('google-sign-in', async () => {
     try {
       const r = await googleSync.signIn();
-      return r.ok ? { ok: true, email: r.email } : { ok: false, error: r.error };
+      return r.ok ? { ok: true, email: r.email } : { ok: false, error: r.error, message: r.message };
     } catch (err) {
       return { ok: false, error: String(err.message || err) };
     }
@@ -3743,7 +4248,7 @@ function registerIpc() {
   ipcMain.handle('performance-get', withCtx(async (ctx) => getPerformanceData(ctx)));
   ipcMain.handle('performance-suspend', withCtx(async (ctx, tabId) => {
     const tab = ctx.tabs.find((t) => t.id === tabId);
-    return tab ? suspendTab(ctx, tab) : { ok: false };
+    return tab ? suspendTabWithState(ctx, tab) : { ok: false };
   }));
   ipcMain.handle('performance-restore', withCtx(async (ctx, tabId) => {
     const tab = ctx.tabs.find((t) => t.id === tabId);
@@ -3765,7 +4270,7 @@ function registerIpc() {
       if (tab.id === ctx.activeTabId) continue;
       if (isAppInternalUrl(tab.url)) continue;
       if (isMemorySaverException(tab.url)) continue;
-      if (suspendTab(ctx, tab).ok) n++;
+      if ((await suspendTabWithState(ctx, tab)).ok) n++;
     }
     return { ok: true, suspended: n };
   }));
@@ -4421,9 +4926,12 @@ function registerIpc() {
     const message = st.connected
       ? 'Conectado — ' + (st.active && st.active.name ? st.active.name : 'VPN')
       : (st.hasAnyOption
-        ? 'VPN configurada, desconectada.'
-        : 'Nenhuma VPN configurada — importe uma configuração WireGuard/OpenVPN ou instale o Cloudflare WARP.');
-    return { ok: true, status, message, connected: st.connected, current: st.active || null, configs: st.configs, lastError: st.lastError, detected };
+        ? 'VPN configurada, desconectada. Escolha uma configuração e clique em Conectar.'
+        : 'Nenhuma VPN configurada — o Brisa não tem servidor VPN próprio. Para usar VPN, importe uma configuração WireGuard (.conf) ou OpenVPN (.ovpn) do seu provedor, ou instale o Cloudflare WARP.');
+    const nextStep = st.connected ? null : (st.hasAnyOption
+      ? 'Escolha uma configuração e clique em Conectar.'
+      : 'Importe um arquivo .conf/.ovpn do seu provedor de VPN, ou instale o Cloudflare WARP.');
+    return { ok: true, status, message, nextStep, connected: st.connected, current: st.active || null, configs: st.configs, lastError: st.lastError, detected };
   });
   ipcMain.handle('vpn-detect', async () => ({ ok: true, detected: await vpnManager.detect() }));
   ipcMain.handle('vpn-import', async () => {
@@ -4464,6 +4972,10 @@ function registerIpc() {
         try {
           const out = [];
           const seen = {};
+          // Formatos de mídia direta (baixam como arquivo) e de stream
+          // segmentado (HLS/DASH: não baixam como um arquivo só).
+          const DIRECT_RE = /\.(mp4|m4v|webm|mkv|mov|avi|mp3|m4a|ogg|oga|opus|wav|flac|aac)(\?|#|$)/i;
+          const STREAM_RE = /\.(m3u8|mpd)(\?|#|$)/i;
           function add(src, kind, label) {
             if (!src || seen[src]) return;
             if (src.startsWith('blob:') || src.startsWith('data:')) {
@@ -4472,18 +4984,34 @@ function registerIpc() {
               return;
             }
             if (!/^https?:\/\//.test(src)) return;
-            out.push({ src, kind, label, downloadable: /\.(mp4|webm|mkv|mov|mp3|m4a|ogg|wav)(\?|#|$)/i.test(src), reason: '' });
+            if (STREAM_RE.test(src)) {
+              out.push({ src, kind, label, downloadable: false, reason: 'Stream segmentado (HLS/DASH) — o vídeo é entregue em pequenos pedaços e não pode ser baixado como um arquivo só.' });
+              seen[src] = true;
+              return;
+            }
+            const direct = DIRECT_RE.test(src);
+            out.push({ src, kind, label, downloadable: direct, reason: direct ? '' : 'Não parece ser um arquivo de mídia direto — pode ser um stream protegido (ex.: YouTube, TikTok, Instagram), que o Brisa não consegue baixar.' });
             seen[src] = true;
           }
           document.querySelectorAll('video').forEach((v) => {
             add(v.currentSrc || v.src, 'video', (v.title || 'Vídeo da página'));
             v.querySelectorAll('source').forEach((s) => add(s.src, 'video', 'Fonte de vídeo'));
           });
-          document.querySelectorAll('audio').forEach((a) => add(a.currentSrc || a.src, 'audio', 'Áudio da página'));
+          document.querySelectorAll('audio').forEach((a) => {
+            add(a.currentSrc || a.src, 'audio', 'Áudio da página');
+            a.querySelectorAll('source').forEach((s) => add(s.src, 'audio', 'Fonte de áudio'));
+          });
           document.querySelectorAll('a[href]').forEach((a) => {
             const href = a.href;
-            if (/\.(mp4|webm|mkv|mov|mp3|m4a|ogg|wav)(\?|#|$)/i.test(href)) add(href, 'video', (a.textContent || 'Arquivo de mídia').trim().slice(0, 60));
+            if (DIRECT_RE.test(href) || STREAM_RE.test(href)) add(href, 'video', (a.textContent || 'Arquivo de mídia').trim().slice(0, 60));
           });
+          // Mídia carregada por scripts da página (ex.: player que monta a
+          // URL via JS): aparece nos recursos carregados, não no DOM.
+          try {
+            performance.getEntriesByType('resource').forEach((r) => {
+              if (r.initiatorType === 'media' || DIRECT_RE.test(r.name) || STREAM_RE.test(r.name)) add(r.name, 'video', 'Mídia carregada pela página');
+            });
+          } catch (e) { /* performance indisponível */ }
           return out.slice(0, 20);
         } catch (e) { return []; }
       });
@@ -4496,6 +5024,25 @@ function registerIpc() {
     const tab = getActiveTab(ctx);
     if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
     if (!/^https?:\/\//.test(url)) return { ok: false, error: 'URL inválida.' };
+    // Checagem honesta antes de tentar baixar: streams segmentados ou
+    // protegidos (YouTube, TikTok, Instagram) não são mídia direta e o
+    // download falharia sem explicação — avisa o motivo em vez disso.
+    if (/^blob:|^data:/i.test(url)) return { ok: false, error: 'Este vídeo é um stream em pedaços (blob) e não pode ser baixado como arquivo direto.' };
+    if (/\.(m3u8|mpd)(\?|#|$)/i.test(url)) return { ok: false, error: 'Este vídeo é um stream segmentado (HLS/DASH) e não pode ser baixado como um arquivo só.' };
+    const DIRECT_MEDIA_RE = /\.(mp4|m4v|webm|mkv|mov|avi|mp3|m4a|ogg|oga|opus|wav|flac|aac)(\?|#|$)/i;
+    if (!DIRECT_MEDIA_RE.test(url)) {
+      // Sem extensão de mídia na URL, confirma pelo Content-Type antes de
+      // desistir (alguns servidores servem mídia direta sem extensão).
+      try {
+        const head = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: AbortSignal.timeout(8000) });
+        if (head.ok) {
+          const ct = String((head.headers && head.headers.get('content-type')) || '').toLowerCase();
+          if (/text\/html/.test(ct)) return { ok: false, error: 'Este link abre uma página, não um arquivo de vídeo ou áudio — vídeos de YouTube, TikTok e Instagram não podem ser baixados pelo Brisa.' };
+        }
+        // Demais casos (mídia direta, octet-stream ou HEAD sem sucesso):
+        // deixa o Chromium tentar o download.
+      } catch (e) { /* HEAD indisponível: o Chromium tenta mesmo assim */ }
+    }
     try {
       tab.view.webContents.downloadURL(url);
       return { ok: true };
@@ -4515,12 +5062,25 @@ function registerIpc() {
             document.exitPictureInPicture();
             return { ok: true, active: false };
           }
-          const videos = [...document.querySelectorAll('video')].filter((v) => v.readyState >= 2);
+          // PiP indisponível na página (ex.: desativado pelo site).
+          if (!document.pictureInPictureEnabled
+            || !('requestPictureInPicture' in HTMLVideoElement.prototype)) {
+            return { ok: false, error: 'Picture-in-Picture não está disponível nesta página.' };
+          }
+          const allVideos = [...document.querySelectorAll('video')];
+          if (!allVideos.length) return { ok: false, error: 'Nenhum vídeo nesta página.' };
+          const videos = allVideos.filter((v) => v.readyState >= 2);
           const v = videos.find((x) => !x.paused) || videos[0];
-          if (!v) return { ok: false, error: 'Nenhum vídeo nesta página.' };
+          if (!v) return { ok: false, error: 'O vídeo ainda está carregando. Tente novamente em alguns segundos.' };
           return v.requestPictureInPicture().then(() => ({ ok: true, active: true }))
-            .catch((err) => ({ ok: false, error: String((err && err.message) || err) }));
-        } catch (e) { return { ok: false, error: String(e.message || e) }; }
+            .catch((err) => {
+              const name = (err && err.name) || '';
+              if (name === 'NotAllowedError') return { ok: false, error: 'O site não permite Picture-in-Picture para este vídeo.' };
+              if (name === 'NotSupportedError') return { ok: false, error: 'Este vídeo não suporta Picture-in-Picture.' };
+              if (name === 'InvalidStateError') return { ok: false, error: 'O vídeo ainda não está pronto para Picture-in-Picture. Tente novamente em alguns segundos.' };
+              return { ok: false, error: 'Não foi possível abrir o vídeo flutuante: ' + String((err && err.message) || err) };
+            });
+        } catch (e) { return { ok: false, error: 'Não foi possível abrir o vídeo flutuante: ' + String(e.message || e) }; }
       });
       return res || { ok: false, error: 'Não foi possível ativar o PiP.' };
     } catch (err) {
@@ -4993,13 +5553,25 @@ function registerIpc() {
   ipcMain.handle('print-pdf', withCtx(async (ctx) => {
     const tab = getActiveTab(ctx);
     if (!tab || !tab.view || tab.view.webContents.isDestroyed()) return { ok: false, error: 'Sem aba ativa.' };
+    let data;
     try {
-      const data = await tab.view.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
-      const savePath = path.join(app.getPath('downloads'), 'Brisa-pagina-' + Date.now().toString(36) + '.pdf');
-      fs.writeFileSync(savePath, data);
-      return { ok: true, savePath };
+      data = await tab.view.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
     } catch (err) {
-      return { ok: false, error: String(err.message || err) };
+      return { ok: false, error: 'Não foi possível gerar o PDF desta página: ' + String(err.message || err) };
+    }
+    if (!data || data.length < 100) return { ok: false, error: 'Não foi possível gerar o PDF desta página (arquivo vazio).' };
+    // Nome amigável a partir do título da aba, sem caracteres inválidos.
+    const slug = String(tab.title || 'pagina').replace(/[\\/:*?"<>|]/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'pagina';
+    const fileName = 'Brisa-' + slug + '-' + Date.now().toString(36) + '.pdf';
+    const savePath = path.join(app.getPath('downloads'), fileName);
+    try {
+      fs.mkdirSync(app.getPath('downloads'), { recursive: true });
+      fs.writeFileSync(savePath, data);
+      const size = fs.statSync(savePath).size;
+      if (size < 100) return { ok: false, error: 'O PDF foi gerado vazio. Tente novamente.' };
+      return { ok: true, savePath, fileName, size };
+    } catch (err) {
+      return { ok: false, error: 'O PDF foi gerado, mas não foi possível salvá-lo em Downloads: ' + String(err.message || err) };
     }
   }));
 
@@ -7259,8 +7831,11 @@ app.whenReady().then(async () => {
         const settingsOff = { ...settings, batterySaver: false };
         const batDisabled = winOpt.batterySaverActive(settingsOff, true) === false;
         const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
-        const pkgOk = pkg.version === '1.0.6' && Array.isArray(pkg.build.files)
-          && pkg.build.files.includes('!assets/media-generation-*');
+        // Checagem genérica de versão: aceita qualquer versão válida
+        // (sem fixar '1.0.6') e exige o campo de build quando presente.
+        const pkgOk = typeof pkg.version === 'string' && /^\d+\.\d+\.\d+/.test(pkg.version)
+          && (!pkg.build || (Array.isArray(pkg.build.files)
+            && pkg.build.files.includes('!assets/media-generation-*')));
         const trim = require('./scripts/trim-package.js');
         const trimOk = trim.KEEP_LOCALES.has('en-US.pak');
         const micaDefault = settings.micaEffect !== false;
@@ -7735,7 +8310,8 @@ app.whenReady().then(async () => {
         await shot106('barra-limpa', ctx106.win.webContents);
         // Menu ☰: as funções que saíram da barra vivem nele, por seção.
         const menuTpl106 = buildMainMenuTemplate(ctx106);
-        const menuLabels106 = JSON.stringify(menuTpl106.map((i) => i.label || ''));
+        // O menu usa submenus: coleta os rótulos recursivamente.
+        const menuLabels106 = JSON.stringify((function flatMenu(items) { const out = []; for (const i of items || []) { out.push(i.label || ''); if (i.submenu) out.push(...flatMenu(i.submenu)); } return out; })(menuTpl106));
         check106('menu-secoes', /Privacidade e segurança/.test(menuLabels106) && /Foco e bem-estar/.test(menuLabels106) && /Ferramentas/.test(menuLabels106) && /Brisa/.test(menuLabels106) && /VPN/.test(menuLabels106) && /Modo de foco/.test(menuLabels106) && /Botão de pânico/.test(menuLabels106) && /Barra lateral/.test(menuLabels106) && /Personalizar barra de ferramentas/.test(menuLabels106), 'menu ☰ com seções e funções movidas');
         // Personalização: ligar dois botões via Configurações e ver na barra.
         await api106('setSettings', { toolbarButtons: { sidebar: true, notes: true } });

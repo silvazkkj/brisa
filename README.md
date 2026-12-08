@@ -20,12 +20,31 @@ Um navegador de internet **bonito, leve e seguro**, feito com Electron (motor **
 - **🧩 Loja de Extensões** — instale extensões da Chrome Web Store com um clique (uBlock Origin, Dark Reader, SponsorBlock, Return YouTube Dislike, Video Speed Controller e Bitwarden), ou instale um arquivo `.crx` / uma pasta descompactada; ative, desative e remova em `brisa://extensions`. Dá também para instalar **qualquer extensão ou tema direto da Chrome Web Store** (o botão "Adicionar ao Chrome" funciona dentro do Brisa).
 - **🎨 Loja de Temas** — 13 temas prontos (Claro, Escuro, Oceano, Floresta, Pôr do Sol, Roxo Neon, Café, Rosa e Meia-Noite, e mais 4 com imagem de fundo: Natureza, Cidade à Noite, Praia e Abstrato), com construtor para criar o seu próprio tema e compartilhar como arquivo `.brisa-theme`; acesse em `brisa://themes`
 - **⚙️ Configurações** — mecanismo de pesquisa, tema claro/escuro, bloqueador, HTTPS e limpeza de dados
-- **☁️ Sincronização pelo Google Drive** — entre com o Google na primeira execução (ou depois, em Configurações) e o histórico e os favoritos fazem backup no seu Google Drive para restaurar em outro computador. Não é o Chrome Sync (ele só existe no Chrome oficial)
+- **☁️ Sincronização pelo Google Drive** — entre com o Google na primeira execução (ou depois, em Configurações) e o histórico e os favoritos fazem backup no seu Google Drive para restaurar em outro computador. Não é o Chrome Sync (ele só existe no Chrome oficial). **Status:** o login ainda precisa das credenciais OAuth criadas pelo desenvolvedor — ver "Sincronização pelo Google Drive" abaixo e o guia `docs/guia-login-google-oauth.md`.
 - **🌐 Tradução de páginas** — quando a página está em outro idioma, o Brisa oferece traduzir para o seu idioma, com botão "Mostrar original" e opção "Sempre traduzir"
 - **🔄 Atualizações** — o Brisa verifica novas versões no GitHub ao abrir e avisa; com o instalador, baixa e instala a atualização sozinho ao reiniciar (dá para desligar em Configurações)
 - **⚡ Aceleração por hardware** — usa a placa de vídeo para vídeos, animações e rolagem mais lisos; dá para desligar em Configurações (vale após reiniciar)
 - **⚡ Desempenho** — memória e CPU de cada aba ao vivo, com gráficos, economia de memória que suspende abas sem uso e lista de sites sempre ativos (`brisa://desempenho`)
 - **🛡️ Segurança** — bloqueio de sites de phishing/malware, proteção contra impressão digital, DNS seguro (DoH), aviso de downloads perigosos, permissões por site e limpeza de dados ao sair
+
+## 🆕 Novidades da 1.0.8
+
+- **☰ Menu reformulado** — menu principal reorganizado em grupos (Favoritos, Privacidade e segurança, Foco e bem-estar, Ferramentas, Brisa) com submenus; nenhuma funcionalidade removida.
+- **☁️ Login com Google pronto** — fluxo de login com mensagens de erro claras em pt-BR e guia passo a passo em `docs/guia-login-google-oauth.md` para criar as credenciais OAuth (falta o João criar o arquivo `google-oauth.json` na conta dele). O arquivo de credenciais agora é guardado na pasta de dados do usuário e sobrevive às atualizações.
+- **🌐 Tradução mais robusta** — fallback em 3 serviços (Google → MyMemory → LibreTranslate), detecção de idioma mesmo sem atributo `lang` e mensagem clara quando indisponível.
+- **⛔ Anti-phishing ampliado** — OpenPhish + PhishTank + Phishunt, com cache local; campo em Configurações para a chave do Google Safe Browsing (opcional).
+- **🎭 Impressão digital mais cedo** — proteção injetada via preload da sessão, antes dos scripts da página.
+- **💤 Aba suspensa preserva formulários** — texto digitado e rolagem voltam ao restaurar a aba (senhas e campos ocultos nunca são guardados).
+- **🧩 Extensões** — MV3 com status visível; MV2 recusada com explicação clara; motivo de falha de carregamento mostrado na lista.
+- **🔐 VPN** — detecção do Cloudflare WARP e do WireGuard no Windows corrigida; importação com validação e orientação clara.
+- **⬇️ Download de vídeo** — mais formatos diretos detectados; streams segmentados (HLS/DASH) explicados como não-baixáveis.
+- **🛡️ Bloqueador offline** — listas básicas locais embutidas (`assets/adblock-fallback.txt`) para a primeira execução sem internet.
+
+## 🆕 Novidades da 1.0.7
+
+- **🔒 Atualização de segurança do Electron** — Electron 45.6.1 → 45.6.2 (Chromium 156.0.8078.129, sem mudança). Instalador publicado no GitHub (`Brisa.Setup.1.0.7.exe`); o site já aponta para ele.
+- **☁️ Login com Google com mensagens claras** — quando as credenciais do Google ainda não existem, o Brisa explica o que falta e aponta para o guia `docs/guia-login-google-oauth.md`; erros de rede e de autenticação agora dizem o motivo provável e o que tentar, em português.
+- **🧪 Testado no Windows** — o João testou a v1.0.6 no PC real e disse que "funcionou perfeitamente"; ver "Testado em" no fim do README.
 
 ## 🆕 Novidades da 1.0.6 (68 recursos)
 
@@ -158,15 +177,13 @@ Na primeira execução, depois do nome, o Brisa pergunta se você quer sincroniz
 
 **O que é:** backup do histórico e dos favoritos na pasta do aplicativo no seu Google Drive (`appDataFolder`). Ao abrir o Brisa em outro computador com a mesma conta, o backup mais novo é baixado e mesclado com os dados locais. **O que NÃO é:** isto **não é o Chrome Sync** do Google — o Chrome Sync só funciona no Chrome oficial e não está disponível para navegadores de terceiros. Por isso a interface sempre diz "Sincronizar pelo Google Drive".
 
-**Para o desenvolvedor — configurar as credenciais do Google:**
+**Status atual — o que falta:** o login com o Google ainda **não funciona** para o usuário final, porque as credenciais OAuth do Google (client ID e client secret) ainda não foram criadas. Sem o arquivo `google-oauth.json`, o botão "Entrar com Google" mostra uma mensagem explicando o que falta e apontando para o guia — o fluxo em si já está pronto e testado sem credenciais (o smoke test cobre o caso sem configuração, o PKCE, a montagem do backup, a criptografia dos tokens e a mesclagem). O fluxo completo (login real + upload/download no Drive) só pode ser testado depois que as credenciais existirem.
 
-1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie um projeto (ou use um existente).
-2. Em **APIs e serviços → Biblioteca**, ative a **Google Drive API**.
-3. Em **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth**, escolha o tipo de aplicativo **App para computador** (Desktop app).
-4. Baixe o JSON das credenciais e salve como `google-oauth.json` na raiz do projeto (ao lado do `main.js`). **Nunca commite esse arquivo** — ele já está no `.gitignore`.
-5. Reinicie o Brisa. Sem esse arquivo, o botão "Entrar com Google" mostra uma mensagem explicando que a configuração ainda está pendente, em vez de falhar silenciosamente.
+**Para o dono do Brisa — criar as credenciais do Google:** siga o passo a passo simples em **`docs/guia-login-google-oauth.md`** (criar o projeto no Google Cloud Console, ativar a Google Drive API, configurar a tela de consentimento OAuth e adicionar você como usuário de teste, criar o ID do cliente OAuth do tipo **App para computador**, baixar o JSON e salvar como `google-oauth.json` na raiz do projeto, ao lado do `main.js`). **Nunca commite esse arquivo** — ele já está no `.gitignore`. Depois de colocar o arquivo, reinicie o Brisa.
 
 **Segurança dos tokens:** os tokens do Google ficam cifrados na pasta de dados do usuário. No Windows e no macOS, o Electron usa o cofre do sistema (DPAPI/Keychain). No Linux sem chaveiro, os tokens são cifrados (AES-256-GCM) com uma chave derivada do perfil local — isso ofusca os tokens no disco, mas não é tão seguro quanto o cofre do sistema.
+
+**Mensagens de erro:** toda falha do login/sincronização devolve um código curto e estável e uma mensagem em português explicando o motivo provável e o que tentar (ver `GoogleSync.describeError()` em `google-sync.js`). Falha de rede vira "Sem conexão com o Google"; acesso revogado pede para entrar de novo; e um erro temporário do Google não apaga a sessão do usuário.
 
 ## 🌐 Tradução de páginas
 
@@ -254,7 +271,7 @@ Depois, qualquer pessoa pode baixar com `git clone` ou em **Code → Download ZI
 - **Listas do bloqueador**: as listas EasyList/EasyPrivacy são baixadas na primeira execução (precisa de internet). Sem internet, o bloqueador fica indisponível e o navegador avisa em Configurações.
 - **Bloqueador desligado por padrão**: em instalações novas o bloqueador embutido vem desligado; ligue com um clique no escudo 🛡️ da barra de endereço (lá também dá para ligar/desligar por site) ou em Configurações. Quem já tinha ligado continua com ele ligado.
 - **Bloqueio por site**: desativar o bloqueador em um site desliga o bloqueio de rede dele; os filtros cosméticos (esconder espaços de anúncio) podem continuar ativos nesse site.
-- **Sincronização**: o backup pelo Google Drive sincroniza histórico e favoritos, mas não é o Chrome Sync — não sincroniza senhas, abas abertas nem extensões, e precisa das credenciais do Google configuradas pelo desenvolvedor (`google-oauth.json`).
+- **Sincronização**: o backup pelo Google Drive sincroniza histórico e favoritos, mas não é o Chrome Sync — não sincroniza senhas, abas abertas nem extensões, e precisa das credenciais do Google configuradas pelo dono (`google-oauth.json`, ver o guia `docs/guia-login-google-oauth.md`).
 - **Sincronização PC ↔ celular (v1.0.6)**: o envelope `brisa-sync.json` sincroniza favoritos, histórico, senhas, abas enviadas, abas abertas e extensões — mas precisa do Drive conectado **e** do mesmo código de sincronização nos dois aparelhos. A chave fica só no aparelho (nunca vai ao Drive em claro).
 - **VPN (v1.0.6)**: o Brisa não tem servidor VPN próprio. Sem uma configuração WireGuard/OpenVPN importada ou o Cloudflare WARP instalado, a VPN não conecta — e a interface diz isso claramente.
 - **Modo lite (v1.0.6)**: não há servidor de compressão — a economia é client-side (bloqueio de recursos pesados, modo só-texto, autoplay adiado) e os valores mostrados são estimativas.
@@ -264,7 +281,7 @@ Depois, qualquer pessoa pode baixar com `git clone` ou em **Code → Download ZI
 - **Comparador de preços (v1.0.6)**: mostra só cupons e alertas disponíveis na página + histórico local; nunca inventa preço histórico ou cupom.
 - **Comandos de voz (v1.0.6)**: dependem do serviço de voz do Chromium/sistema e da permissão de microfone; sem ele, o botão avisa que está indisponível.
 - **Modo infantil (v1.0.6)**: PIN simples com hash SHA-256 — proteção familiar, não segurança corporativa.
-- **Testado em**: Linux (ambiente de desenvolvimento). O fluxo de Windows (`npm start` e `npm run dist`) segue o padrão do Electron, mas o instalador `.exe` ainda não foi gerado/testado em um PC com Windows.
+- **Testado em**: Linux (ambiente de desenvolvimento) e **Windows (PC real)** — o João testou a v1.0.6 no PC dele e disse que "funcionou perfeitamente"; a v1.0.7 também já foi publicada com instalador (ver "Novidades da 1.0.7"). O fluxo de login com Google ainda não foi testado com credenciais reais (elas ainda não foram criadas — ver "Sincronização pelo Google Drive").
 
 ## 📄 Licença
 

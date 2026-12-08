@@ -60,15 +60,63 @@ class VpnManager {
   }
 
   async detect() {
-    const wg = await which('wg-quick');
-    const ovpn = await which('openvpn');
+    const isWin = process.platform === 'win32';
+    const pf = process.env.ProgramFiles || 'C:\\Program Files';
+    const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    const fileExists = (p) => { try { return !!p && fs.existsSync(p); } catch { return false; } };
+    const firstExisting = (list) => list.find((p) => fileExists(p)) || null;
+
+    // WireGuard: no Windows NÃO existe `wg-quick` (é um script Unix) — o
+    // cliente oficial traz `wireguard.exe` (serviço de túnel) e `wg.exe`.
+    // A detecção antiga só procurava `wg-quick`, então no Windows sempre
+    // dizia "não instalado" mesmo com o WireGuard instalado.
+    let wg = await which('wg-quick');
+    let wgMode = wg ? 'wg-quick' : null;
+    if (isWin) {
+      const wgExe = await which('wireguard.exe')
+        || firstExisting([path.join(pf, 'WireGuard', 'wireguard.exe'), path.join(pf86, 'WireGuard', 'wireguard.exe')]);
+      const wgCli = await which('wg.exe')
+        || firstExisting([path.join(pf, 'WireGuard', 'wg.exe'), path.join(pf86, 'WireGuard', 'wg.exe')]);
+      if (wgExe) { wg = wgExe; wgMode = 'tunnel-service'; }
+      else if (wgCli) { wg = wgCli; wgMode = 'wg-cli-only'; }
+    }
+    // OpenVPN: além do PATH, procura o caminho padrão de instalação.
+    let ovpn = await which('openvpn');
+    if (!ovpn && isWin) {
+      ovpn = firstExisting([
+        path.join(pf, 'OpenVPN', 'bin', 'openvpn.exe'),
+        path.join(pf86, 'OpenVPN', 'bin', 'openvpn.exe'),
+      ]);
+    }
+    // Cloudflare WARP: além do PATH, procura a pasta padrão, o diretório
+    // registrado na instalação e o serviço do Windows (que indica o WARP
+    // instalado mesmo sem o warp-cli no PATH).
     let warp = await which('warp-cli');
-    if (!warp && process.platform === 'win32') {
-      const candidates = [
-        'C:\\Program Files\\Cloudflare\\Cloudflare WARP\\warp-cli.exe',
-        'C:\\Program Files (x86)\\Cloudflare\\Cloudflare WARP\\warp-cli.exe',
-      ];
-      for (const c of candidates) if (fs.existsSync(c)) { warp = c; break; }
+    if (!warp && isWin) {
+      warp = firstExisting([
+        path.join(pf, 'Cloudflare', 'Cloudflare WARP', 'warp-cli.exe'),
+        path.join(pf86, 'Cloudflare', 'Cloudflare WARP', 'warp-cli.exe'),
+      ]);
+      if (!warp) {
+        try {
+          const regOut = await new Promise((resolve) => {
+            execFile('reg', ['query', 'HKLM\\SOFTWARE\\Cloudflare\\Cloudflare WARP', '/v', 'InstallDir'], { timeout: 5000 }, (err, stdout) => resolve(err ? '' : String(stdout || '')));
+          });
+          const m = regOut.match(/InstallDir\s+REG_SZ\s+(.+)/);
+          if (m) { const p = path.join(m[1].trim(), 'warp-cli.exe'); if (fileExists(p)) warp = p; }
+        } catch { /* sem registro */ }
+      }
+    }
+    let warpInstalled = !!warp;
+    if (!warpInstalled && isWin) {
+      for (const svc of ['CloudflareWARP', 'Cloudflare WARP']) {
+        try {
+          const scOut = await new Promise((resolve) => {
+            execFile('sc', ['query', svc], { timeout: 5000 }, (err, stdout) => resolve(err ? '' : String(stdout || '')));
+          });
+          if (/STATE\s*:/.test(scOut)) { warpInstalled = true; break; }
+        } catch { /* ignora */ }
+      }
     }
     let warpConnected = false;
     if (warp) {
@@ -80,9 +128,9 @@ class VpnManager {
       } catch { /* sem status */ }
     }
     return {
-      wireguard: !!wg, wireguardPath: wg,
+      wireguard: !!wg, wireguardPath: wg, wireguardMode: wgMode,
       openvpn: !!ovpn, openvpnPath: ovpn,
-      warp: !!warp, warpPath: warp, warpConnected,
+      warp: !!warp, warpPath: warp, warpInstalled, warpConnected,
     };
   }
 
@@ -95,11 +143,25 @@ class VpnManager {
   importConfig(filePath) {
     if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: 'Arquivo não encontrado.' };
     const ext = path.extname(filePath).toLowerCase();
-    const raw = fs.readFileSync(filePath, 'utf8');
+    let raw = '';
+    try { raw = fs.readFileSync(filePath, 'utf8'); }
+    catch { return { ok: false, error: 'Não foi possível ler o arquivo. Verifique se ele não está aberto em outro programa e tente novamente.' }; }
     let type = null;
     if (ext === '.conf' || /^\s*\[Interface\]/m.test(raw)) type = 'wireguard';
     else if (ext === '.ovpn' || /^\s*(client|remote\s+\S+)/m.test(raw)) type = 'openvpn';
-    if (!type) return { ok: false, error: 'Formato não reconhecido. Importe um arquivo .conf (WireGuard) ou .ovpn (OpenVPN).' };
+    if (!type) return { ok: false, error: 'Formato não reconhecido. Importe um arquivo .conf (WireGuard) ou .ovpn (OpenVPN) — o arquivo deve ser a configuração exportada pelo seu provedor de VPN.' };
+    // Valida o conteúdo já na importação, para falhar com explicação clara
+    // aqui em vez de falhar sem motivo na hora de conectar.
+    if (type === 'wireguard') {
+      if (!/^\s*PrivateKey\s*=/m.test(raw)) return { ok: false, error: 'Este arquivo parece ser WireGuard, mas não tem a chave privada ([Interface] sem PrivateKey). Exporte novamente a configuração completa no app ou no site do seu provedor de VPN.' };
+      if (!/^\s*\[Peer\]/m.test(raw)) return { ok: false, error: 'Este arquivo WireGuard não tem nenhum servidor ([Peer]). Exporte novamente a configuração completa no app ou no site do seu provedor de VPN.' };
+    }
+    if (type === 'openvpn') {
+      if (!/^\s*remote\s+\S+/m.test(raw)) return { ok: false, error: 'Este arquivo OpenVPN não informa o endereço do servidor (linha "remote"). Exporte novamente a configuração completa no app ou no site do seu provedor de VPN.' };
+    }
+    // OpenVPN que pede usuário e senha sem indicar arquivo de credenciais:
+    // o Brisa não coleta senhas de VPN — registra para avisar na conexão.
+    const needsAuth = type === 'openvpn' && /^\s*auth-user-pass\s*$/m.test(raw);
     const id = 'vpn-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
     const destName = id + (type === 'wireguard' ? '.conf' : '.ovpn');
     const dest = path.join(this.dir, destName);
@@ -107,7 +169,7 @@ class VpnManager {
     const name = path.basename(filePath).replace(/\.(conf|ovpn)$/i, '');
     const state = this._loadState();
     state.configs = state.configs || [];
-    state.configs.push({ id, name, type, file: destName, importedAt: new Date().toISOString() });
+    state.configs.push({ id, name, type, file: destName, importedAt: new Date().toISOString(), needsAuth: !!needsAuth });
     this._saveState(state);
     return { ok: true, config: state.configs[state.configs.length - 1] };
   }
@@ -144,7 +206,25 @@ class VpnManager {
     this._lastError = null;
     if (cfg.type === 'wireguard') {
       if (!det.wireguard) {
-        return { ok: false, error: 'WireGuard não instalado — instale o WireGuard (wg-quick) para usar esta configuração.' };
+        return { ok: false, error: 'WireGuard não instalado — instale o WireGuard para usar esta configuração. Depois de instalar, feche e abra o Brisa novamente.' };
+      }
+      if (det.wireguardMode === 'wg-cli-only') {
+        return { ok: false, error: 'O WireGuard está instalado, mas sem o serviço de túnel (wireguard.exe). Abra o app WireGuard e importe esta configuração por lá, ou reinstale o WireGuard completo.' };
+      }
+      if (process.platform === 'win32' && det.wireguardMode === 'tunnel-service') {
+        // Windows: sobe o túnel como serviço do Windows (exige administrador).
+        const tunnelName = path.basename(file, '.conf');
+        return new Promise((resolve) => {
+          execFile(det.wireguardPath, ['/installtunnelservice', file], { windowsHide: true, timeout: 30000 }, (err, stdout, stderr) => {
+            if (err) {
+              const detail = String(stderr || stdout || err.message || '').trim().split('\n').pop();
+              this._lastError = detail;
+              return resolve({ ok: false, error: 'O WireGuard recusou a conexão (' + detail + '). Verifique se o Brisa foi aberto como administrador e se a configuração é válida.' });
+            }
+            this._active = { id: cfg.id, name: cfg.name, type: 'wireguard', since: new Date().toISOString(), tunnelName, clientPath: det.wireguardPath };
+            resolve({ ok: true, active: this._active });
+          });
+        });
       }
       return new Promise((resolve) => {
         const child = spawn(det.wireguardPath, ['up', file], { windowsHide: true });
@@ -157,7 +237,7 @@ class VpnManager {
         });
         child.on('close', (code) => {
           if (code === 0) {
-            this._active = { id: cfg.id, name: cfg.name, type: 'wireguard', since: new Date().toISOString() };
+            this._active = { id: cfg.id, name: cfg.name, type: 'wireguard', since: new Date().toISOString(), clientPath: det.wireguardPath };
             resolve({ ok: true, active: this._active });
           } else {
             this._lastError = (out.trim().split('\n').pop() || ('código ' + code));
@@ -168,7 +248,10 @@ class VpnManager {
     }
     // OpenVPN: processo longo — fica rodando enquanto conectado.
     if (!det.openvpn) {
-      return { ok: false, error: 'OpenVPN não instalado — instale o OpenVPN para usar esta configuração.' };
+      return { ok: false, error: 'OpenVPN não instalado — instale o OpenVPN para usar esta configuração. Depois de instalar, feche e abra o Brisa novamente.' };
+    }
+    if (cfg.needsAuth) {
+      return { ok: false, error: 'Esta configuração pede usuário e senha. O Brisa não pede senhas de VPN — use o cliente OpenVPN oficial com esta configuração, ou edite o arquivo .ovpn para indicar o arquivo de credenciais (auth-user-pass caminho-do-arquivo).' };
     }
     return new Promise((resolve) => {
       let settled = false;
@@ -179,7 +262,7 @@ class VpnManager {
         out += d;
         if (!settled && /Initialization Sequence Completed/i.test(out)) {
           settled = true;
-          this._active = { id: cfg.id, name: cfg.name, type: 'openvpn', since: new Date().toISOString() };
+          this._active = { id: cfg.id, name: cfg.name, type: 'openvpn', since: new Date().toISOString(), clientPath: det.openvpnPath };
           resolve({ ok: true, active: this._active });
         }
       };
@@ -220,7 +303,7 @@ class VpnManager {
           this._lastError = String((stderr || err.message || err));
           return resolve({ ok: false, error: 'Não foi possível conectar o WARP: ' + this._lastError });
         }
-        this._active = { id: 'warp', name: 'Cloudflare WARP', type: 'warp', since: new Date().toISOString() };
+        this._active = { id: 'warp', name: 'Cloudflare WARP', type: 'warp', since: new Date().toISOString(), clientPath: det.warpPath };
         resolve({ ok: true, active: this._active, note: 'O WARP escolhe o servidor sozinho (Cloudflare).' });
       });
     });
@@ -228,17 +311,23 @@ class VpnManager {
 
   disconnect() {
     if (this._active && this._active.type === 'wireguard') {
-      const cfg = this.listConfigs().find((c) => c.id === this._active.id);
-      if (cfg) {
-        which('wg-quick').then((wg) => {
+      if (this._active.tunnelName && this._active.clientPath) {
+        // Windows: remove o serviço de túnel criado na conexão.
+        execFile(this._active.clientPath, ['/uninstalltunnelservice', this._active.tunnelName], { windowsHide: true, timeout: 15000 }, () => {});
+      } else {
+        const cfg = this.listConfigs().find((c) => c.id === this._active.id);
+        if (cfg) {
+          const wg = this._active.clientPath;
           if (wg) spawn(wg, ['down', path.join(this.dir, cfg.file)], { windowsHide: true });
-        });
+        }
       }
     }
     if (this._active && this._active.type === 'warp') {
-      which('warp-cli').then((warp) => {
-        if (warp) execFile(warp, ['disconnect'], { timeout: 10000 }, () => {});
-      });
+      // Usa o caminho do warp-cli guardado na conexão: no Windows ele pode
+      // ter sido achado pela pasta padrão, fora do PATH.
+      const warp = this._active.clientPath;
+      if (warp) execFile(warp, ['disconnect'], { timeout: 10000 }, () => {});
+      else which('warp-cli').then((w) => { if (w) execFile(w, ['disconnect'], { timeout: 10000 }, () => {}); });
     }
     if (this._child) {
       try { this._child.kill(); } catch { /* ignora */ }

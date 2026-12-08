@@ -440,6 +440,10 @@
         <label class="switch"><input type="checkbox" id="phishingBlock"><span class="slider"></span></label>
       </div>
       <div class="row">
+        <div><h2>🔑 Chave do Google Safe Browsing (opcional)</h2><p>Com a sua chave da Safe Browsing API, o Brisa também consulta as listas do Google ao abrir um site. Sem chave, continua só com as listas gratuitas. Crie a sua no Google Cloud Console e habilite a Safe Browsing API — nunca cole a chave de outra pessoa.</p></div>
+        <input type="password" id="safeBrowsingApiKey" placeholder="Chave da Safe Browsing API" style="width:260px" autocomplete="off">
+      </div>
+      <div class="row">
         <div><h2>🎭 Proteção contra impressão digital</h2><p>Limita o fingerprinting por canvas e WebGL e reduz os dados de hardware expostos aos sites. Pode afetar alguns sites e jogos.</p></div>
         <label class="switch"><input type="checkbox" id="fingerprintProtection"><span class="slider"></span></label>
       </div>
@@ -554,6 +558,7 @@
       $('hwaccel').checked = s.hardwareAcceleration !== false;
       $('autoUpdate').checked = s.autoUpdate !== false;
       $('phishingBlock').checked = s.phishingBlock !== false;
+      $('safeBrowsingApiKey').value = s.safeBrowsingApiKey || '';
       $('fingerprintProtection').checked = !!s.fingerprintProtection;
       $('dohEnabled').checked = !!s.dohEnabled;
       $('dohProvider').value = s.dohProvider || 'cloudflare';
@@ -710,6 +715,7 @@
       const res = await api.googleSignIn();
       btn.disabled = false;
       if (res && res.ok) $('status').textContent = 'Conectado ao Google ✓';
+      else if (res && res.message) $('sync-status').textContent = res.message;
       else if (res && res.error === 'config-pending') $('sync-status').textContent = 'A sincronização com o Google ainda não foi configurada neste aplicativo (faltam as credenciais do Google).';
       else if (res && res.error === 'cancelado') $('sync-status').textContent = 'Login cancelado.';
       else $('sync-status').textContent = 'Não foi possível entrar: ' + ((res && res.error) || 'erro desconhecido');
@@ -1346,6 +1352,7 @@
       } catch { /* sem status */ }
     }
     $('phishingBlock').addEventListener('change', (e) => save({ phishingBlock: e.target.checked }, e.target.checked ? 'Bloqueio de sites perigosos ativado ✓' : 'Bloqueio de sites perigosos desativado ✓'));
+    $('safeBrowsingApiKey').addEventListener('change', (e) => save({ safeBrowsingApiKey: e.target.value.trim() }, e.target.value.trim() ? 'Chave do Safe Browsing salva ✓' : 'Chave do Safe Browsing removida ✓'));
     $('fingerprintProtection').addEventListener('change', (e) => save({ fingerprintProtection: e.target.checked }, e.target.checked ? 'Proteção contra impressão digital ativada ✓' : 'Proteção contra impressão digital desativada ✓'));
     $('dohEnabled').addEventListener('change', (e) => save({ dohEnabled: e.target.checked }, e.target.checked ? 'DNS seguro ativado ✓' : 'DNS seguro desativado ✓'));
     $('dohProvider').addEventListener('change', (e) => save({ dohProvider: e.target.value }, 'Provedor de DNS seguro alterado ✓'));
