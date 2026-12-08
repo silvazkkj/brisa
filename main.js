@@ -6962,10 +6962,10 @@ app.whenReady().then(async () => {
         settings.memorySaverExceptions = ['example.com'];
         tabVictim.lastActiveAt = Date.now() - 10 * 60 * 1000;
         tabVictim.url = 'https://example.com/';
-        runMemorySaverSweep(ctxP);
+        await runMemorySaverSweep(ctxP);
         const excOk = tabVictim.suspended === false;
         settings.memorySaverExceptions = [];
-        runMemorySaverSweep(ctxP);
+        await runMemorySaverSweep(ctxP);
         const sweepOk = tabVictim.suspended === true;
         console.log('SMOKE perf suspended=' + suspendedOk + ' restored=' + restoredOk + ' exc=' + excOk + ' sweep=' + sweepOk);
         perfSuspendOk = suspendedOk && restoredOk && excOk && sweepOk;
