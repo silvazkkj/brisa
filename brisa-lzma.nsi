@@ -1,4 +1,4 @@
-; Instalador do Brisa 1.0.6 — NSIS 3.09, compilado no Linux com makensis
+; Instalador do Brisa 1.0.7 — NSIS 3.09, compilado no Linux com makensis
 ; Instalacao por usuario em %LOCALAPPDATA%\Programs\Brisa (sem admin),
 ; compativel com o electron-updater (atualizacao automatica do Brisa).
 
@@ -6,7 +6,7 @@
 !include "FileFunc.nsh"
 
 !define APP_NAME "Brisa"
-!define APP_VERSION "1.0.6"
+!define APP_VERSION "1.0.7"
 !define APP_PUBLISHER "silvazkkj"
 !define APP_URL "https://github.com/silvazkkj/brisa"
 !define APP_EXE "Brisa.exe"
@@ -14,12 +14,12 @@
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Brisa"
 
 Name "${APP_NAME} ${APP_VERSION}"
-OutFile "dist\Brisa Setup 1.0.6.exe"
+OutFile "dist\Brisa Setup 1.0.7.exe"
 InstallDir "${INSTALL_DIR}"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 RequestExecutionLevel user
 
-VIProductVersion "1.0.6.0"
+VIProductVersion "1.0.7.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
