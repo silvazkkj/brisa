@@ -2840,6 +2840,26 @@ const PHISHING_FEEDS = [
 ];
 const PHISHING_MAX_HOSTS = 120000; // teto total da lista em memória/disco
 const MALICIOUS_SEED = ['testsafebrowsing.appspot.com'];
+// Hosts legítimos que NUNCA podem ser bloqueados pelo anti-phishing
+// (v1.0.9): os feeds às vezes listam URLs de redirecionamento aberto
+// (ex.: google.com/url?q=...) e o host extraído é o domínio legítimo —
+// bloquear o apex inteiro tiraria o Google Maps/YouTube do ar (o feed
+// baixado em 2026-12-08 continha 'google.com' e 'www.google.com').
+// Só o host exato (apex e www.) é isento; subdomínios que hospedam
+// conteúdo de terceiros (ex.: sites.google.com) continuam bloqueáveis.
+const NEVER_BLOCK_HOSTS = new Set([
+  'google.com', 'www.google.com',
+  'youtube.com', 'www.youtube.com',
+  'microsoft.com', 'www.microsoft.com',
+  'apple.com', 'www.apple.com',
+  'facebook.com', 'www.facebook.com',
+  'instagram.com', 'www.instagram.com',
+  'amazon.com', 'www.amazon.com',
+  'bing.com', 'www.bing.com',
+  'outlook.com', 'www.outlook.com',
+  'live.com', 'www.live.com',
+  'yahoo.com', 'www.yahoo.com',
+]);
 let maliciousHosts = new Set(MALICIOUS_SEED);
 const phishingAllowlist = new Set(); // hosts liberados pelo usuário nesta sessão
 function loadMaliciousList() {
@@ -2852,7 +2872,7 @@ function loadMaliciousList() {
 }
 function saveMaliciousList() {
   try {
-    const domains = [...maliciousHosts].filter((h) => !MALICIOUS_SEED.includes(h));
+    const domains = [...maliciousHosts].filter((h) => !MALICIOUS_SEED.includes(h) && !NEVER_BLOCK_HOSTS.has(h));
     fs.writeFileSync(
       path.join(userData, 'malicious-domains.json'),
       JSON.stringify({ updatedAt: new Date().toISOString(), domains }),
@@ -2913,6 +2933,8 @@ async function updateMaliciousList() {
   }
   // Só substitui a lista em uso se o download trouxe conteúdo de verdade;
   // feeds vazios ou offline mantêm a última lista salva (cache em disco).
+  // Domínios legítimos nunca entram na lista (ver NEVER_BLOCK_HOSTS).
+  for (const h of NEVER_BLOCK_HOSTS) merged.delete(h);
   if (merged.size > 10) {
     maliciousHosts = new Set([...MALICIOUS_SEED, ...merged]);
     saveMaliciousList();
@@ -2926,7 +2948,12 @@ function isMaliciousHost(host) {
   if (!host || phishingAllowlist.has(host)) return false;
   const parts = host.split('.');
   for (let i = 0; i < parts.length - 1; i++) {
-    if (maliciousHosts.has(parts.slice(i).join('.'))) return true;
+    const suffix = parts.slice(i).join('.');
+    // Apex legítimo (ex.: google.com): nunca é malicioso, mesmo que um
+    // feed o tenha listado ou o cache em disco ainda o contenha.
+    // Subdomínios não são isentos (ex.: sites.google.com).
+    if (NEVER_BLOCK_HOSTS.has(suffix)) continue;
+    if (maliciousHosts.has(suffix)) return true;
   }
   return false;
 }
@@ -3154,18 +3181,28 @@ function setSitePermission(host, perm, decision) {
   saveJson('settings.json', settings);
 }
 function setupPermissionHandlers(ses) {
-  ses.setPermissionRequestHandler(async (webContents, permission, requestingUrl, details, callback) => {
-    // O Electron chama este handler de dois jeitos: com callback (estilo
-    // antigo) ou sem callback, aguardando o valor retornado pela Promise
-    // (o handler é async). decide() cobre os dois: chama o callback quando
-    // ele existe e, senão, devolve o booleano como resultado da Promise.
+  // Assinatura real no Electron 45 (ver electron.d.ts): o 3º argumento é
+  // o CALLBACK (permissionGranted => void) e a URL pedinte está em
+  // details.requestingUrl (4º argumento). A assinatura antiga
+  // (webContents, permission, requestingUrl, details, callback) fazia o
+  // handler tratar o callback como URL: hostOf() devolvia '' e o pedido
+  // era negado sem diálogo — e, pior, o callback real nunca era chamado,
+  // então o pedido ficava pendente para sempre no Chromium e a chamada
+  // nativa (ex.: getCurrentPosition) nunca resolvia. Foi a causa raiz do
+  // GPS quebrado no Google Maps (v1.0.9): o diálogo de permissão nunca
+  // aparecia e a posição nunca chegava.
+  ses.setPermissionRequestHandler(async (webContents, permission, callback, details) => {
+    const requestingUrl = (details && details.requestingUrl) || '';
+    // decide() chama o callback do Electron (único jeito de resolver o
+    // pedido nesta versão); devolver o booleano como resultado da Promise
+    // é só um fallback inofensivo para Electrons antigos.
     const decide = (granted) => {
       if (typeof callback === 'function') { callback(granted); return undefined; }
       return granted;
     };
     let perms = [];
     if (permission === 'media') {
-      perms = (details.mediaTypes || []).map((t) => (t === 'video' ? 'camera' : 'microphone'));
+      perms = ((details && details.mediaTypes) || []).map((t) => (t === 'video' ? 'camera' : 'microphone'));
     } else if (['camera', 'microphone', 'geolocation'].includes(permission)) {
       perms = [permission];
     } else if (permission === 'notifications') {
@@ -3233,10 +3270,22 @@ function setupPermissionHandlers(ses) {
     }
   });
   ses.setPermissionCheckHandler((webContents, permission, requestingUrl) => {
-    // O check sozinho não permite: sem decisão salva, o pedido passa pelo
-    // diálogo do request handler. Com decisão salva, respeita ela.
+    // O check handler só aceita booleano — não existe 'prompt' aqui. Sem
+    // decisão salva, o Chrome reportaria 'prompt' e o site chegaria ao
+    // diálogo; devolver false faria o navigator.permissions.query
+    // reportar 'denied' e sites como o Google Maps mostrariam erro sem
+    // nunca pedir a posição (foi o sintoma da v1.0.8). Por isso, para
+    // geolocalização sem decisão salva (e com a localização ligada), o
+    // check devolve true: o site prossegue até o pedido e o diálogo do
+    // request handler continua sendo a única porta de entrada — nada é
+    // concedido sem o usuário permitir. Decisão salva ('deny') e
+    // localização desligada continuam reportando 'denied'.
     if (permission === 'media') return false;
     const host = hostOf(requestingUrl || '');
+    if (permission === 'geolocation') {
+      if (settings.locationEnabled === false) return false;
+      return getSitePermission(host, 'geolocation') !== 'deny';
+    }
     return getSitePermission(host, permission) === 'allow';
   });
 }
@@ -7109,10 +7158,48 @@ app.whenReady().then(async () => {
           + 'function(e){document.getElementById("r").textContent="ERR "+e.code;},'
           + '{timeout:25000});'
           + '</script></body></html>';
-        const server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(geoHtml); });
+        const server = http.createServer((_req, res) => {
+          // /query.html só consulta a Permissions API (não chama
+          // getCurrentPosition, que abriria o diálogo e travaria o teste).
+          if (_req.url === '/query.html') {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.end('<!DOCTYPE html><html><head><meta charset="utf-8"><title>GeoQuery</title></head><body><div id="r">aguardando</div><script>'
+              + "navigator.permissions.query({name:'geolocation'}).then(p=>{document.getElementById('r').textContent='STATE '+p.state;}).catch(e=>{document.getElementById('r').textContent='ERR';});"
+              + '</script></body></html>');
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(geoHtml);
+        });
         await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
         const port = server.address().port;
         const ctxG = [...windows.values()][0];
+        // v1.0.9 (causa raiz do Google Maps): sem decisão salva, a
+        // Permissions API NÃO pode reportar 'denied' — o Maps desiste
+        // antes de pedir a posição. O check handler devolve true nesse
+        // caso (o Electron não tem 'prompt'); o diálogo do request
+        // handler continua sendo a única porta de entrada.
+        if (settings.sitePermissions['127.0.0.1']) delete settings.sitePermissions['127.0.0.1'];
+        saveJson('settings.json', settings);
+        const tabQ = createTab(ctxG, 'http://127.0.0.1:' + port + '/query.html');
+        let queryResult = '';
+        for (let i = 0; i < 10; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          try { queryResult = await tabQ.view.webContents.executeJavaScript("document.getElementById('r') ? document.getElementById('r').innerText : ''"); } catch { queryResult = ''; }
+          if (queryResult && queryResult !== 'aguardando') break;
+        }
+        console.log('SMOKE geo query undecided result=' + JSON.stringify(queryResult));
+        const queryOk = queryResult === 'STATE granted';
+        // Decisão salva 'deny' → a API reporta 'denied'.
+        setSitePermission('127.0.0.1', 'geolocation', 'deny');
+        await tabQ.view.webContents.loadURL('http://127.0.0.1:' + port + '/query.html');
+        let queryDenyResult = '';
+        for (let i = 0; i < 10; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          try { queryDenyResult = await tabQ.view.webContents.executeJavaScript("document.getElementById('r') ? document.getElementById('r').innerText : ''"); } catch { queryDenyResult = ''; }
+          if (queryDenyResult && queryDenyResult !== 'aguardando') break;
+        }
+        console.log('SMOKE geo query deny result=' + JSON.stringify(queryDenyResult));
+        const queryDenyOk = queryDenyResult === 'STATE denied';
         setSitePermission('127.0.0.1', 'geolocation', 'allow');
         const tabG = createTab(ctxG, 'http://127.0.0.1:' + port + '/geo.html');
         let pageResult = '';
@@ -7123,17 +7210,22 @@ app.whenReady().then(async () => {
         }
         console.log('SMOKE geo page result=' + JSON.stringify(pageResult));
         const pageOk = /^OK -?\d+(\.\d+)?,-?\d+(\.\d+)? acc=\d+$/.test(pageResult) || pageResult === 'ERR 2' || pageResult === 'ERR 3';
-        // Permissão negada → erro 1, sem fallback.
+        // Permissão negada → erro 1, sem fallback — e RÁPIDO: com o
+        // request handler corrigido (v1.0.9), o pedido é resolvido na
+        // hora pelo callback; antes da correção ele ficava pendente e o
+        // erro só chegava após o timeout de 8 s do shim.
         setSitePermission('127.0.0.1', 'geolocation', 'deny');
         await tabG.view.webContents.loadURL('http://127.0.0.1:' + port + '/geo.html');
+        const denyT0 = Date.now();
         let denyResult = '';
         for (let i = 0; i < 10; i++) {
           await new Promise((r) => setTimeout(r, 1000));
           try { denyResult = await tabG.view.webContents.executeJavaScript("document.getElementById('r') ? document.getElementById('r').innerText : ''"); } catch { denyResult = ''; }
           if (denyResult && denyResult !== 'aguardando') break;
         }
-        console.log('SMOKE geo deny result=' + JSON.stringify(denyResult));
-        const denyOk = denyResult === 'ERR 1';
+        const denyMs = Date.now() - denyT0;
+        console.log('SMOKE geo deny result=' + JSON.stringify(denyResult) + ' ms=' + denyMs);
+        const denyOk = denyResult === 'ERR 1' && denyMs < 6000;
         // CSP rígido (v1.0.4, simulando o Google Maps): a página só permite
         // scripts do próprio servidor — o <script> injetado da ponte v1.0.2
         // é bloqueado. A posição chega por dois mecanismos no nível do
@@ -7190,7 +7282,7 @@ app.whenReady().then(async () => {
         delete settings.sitePermissions['127.0.0.1'];
         saveJson('settings.json', settings);
         try { server.close(); } catch { /* ignora */ }
-        geoOk = directOk && pageOk && denyOk && cspOk && locSwitch === true;
+        geoOk = directOk && pageOk && denyOk && cspOk && locSwitch === true && queryOk && queryDenyOk;
       } catch (err) {
         console.log('SMOKE geo error: ' + err.message);
       }

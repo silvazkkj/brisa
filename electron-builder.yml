@@ -1,0 +1,22 @@
+# Brisa — configuração do electron-builder (v1.0.9).
+# Reproduz o pacote Windows (win --dir) usado desde a v1.0.1: executável
+# Brisa.exe, app.asar com o app + node_modules, e resources/app-update.yml
+# para o electron-updater (GitHub silvazkkj/brisa). Os arquivos incluídos
+# são os padrões do electron-builder (package.json, *.js, *.html, *.css,
+# assets/**/* + node_modules) — ver dist/builder-debug.yml gerado.
+appId: com.electron.brisa
+productName: Brisa
+copyright: © 2026 silvazkkj
+# Electron 45.6.2: patch de segurança que a v1.0.7 trouxe e a v1.0.8
+# embarcou. O electron-builder resolve a versão pelo lockfile, que
+# ficou em 45.6.1 — sem este pin, o build regrediria para 45.6.1.
+electronVersion: 45.6.2
+directories:
+  output: dist
+publish:
+  provider: github
+  owner: silvazkkj
+  repo: brisa
+win:
+  target: dir
+  icon: assets/icon.ico
